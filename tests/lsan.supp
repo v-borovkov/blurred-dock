@@ -1,0 +1,10 @@
+leak:libfontconfig
+leak:libpango
+leak:libharfbuzz
+leak:libpixman
+leak:libwayland-client
+leak:libgtk-4
+leak:libgdk-4
+leak:libglib-2.0
+leak:libgobject-2.0
+leak:libgio-2.0

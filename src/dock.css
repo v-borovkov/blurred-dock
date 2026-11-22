@@ -1,0 +1,195 @@
+window.blurred-dock-window,
+window.launcher-backdrop-window {
+    background: transparent;
+    background-color: transparent;
+}
+
+.dock-items-container {
+    padding: 8px 18px;
+}
+
+button.dock-launcher-btn {
+    color: #f3f5f8;
+}
+
+button.dock-icon-btn {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    border-radius: 14px;
+    padding: 6px;
+    transition: transform 150ms cubic-bezier(0.2, 0.9, 0.3, 1.0),
+                background-color 150ms ease;
+}
+
+/* Edge-aware hover-rise animation */
+window.edge-bottom button.dock-icon-btn:hover {
+    transform: translateY(-8px) scale(1.14);
+    background-color: rgba(255, 255, 255, 0.32);
+}
+
+window.edge-top button.dock-icon-btn:hover {
+    transform: translateY(8px) scale(1.14);
+    background-color: rgba(255, 255, 255, 0.32);
+}
+
+window.edge-left button.dock-icon-btn:hover {
+    transform: translateX(8px) scale(1.14);
+    background-color: rgba(255, 255, 255, 0.32);
+}
+
+window.edge-right button.dock-icon-btn:hover {
+    transform: translateX(-8px) scale(1.14);
+    background-color: rgba(255, 255, 255, 0.32);
+}
+
+.dock-running-dot {
+    border-radius: 99px;
+    background-color: rgba(255, 255, 255, 0.55);
+}
+
+.dock-running-dot.focused {
+    background-color: #ff8a2b;
+    box-shadow: 0 0 6px rgba(255, 138, 43, 0.85);
+}
+
+/* Frosted Context & Window Picker Popover */
+popover.dock-popover > contents {
+    background-color: rgba(246, 248, 251, 0.94);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 16px;
+    padding: 6px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+
+button.dock-menu-btn {
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    padding: 6px 12px;
+    color: #1e242b;
+    font-weight: 500;
+}
+
+button.dock-menu-btn:hover {
+    background-color: rgba(43, 127, 255, 0.12);
+    color: #1664d9;
+}
+
+/* Built-in 2-in-1 App Grid Launcher Overlay */
+.launcher-squircle-card {
+    background: transparent;
+    padding: 34px 44px;
+}
+
+entry.launcher-search-entry {
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #f3f5f8;
+    padding: 0 12px;
+}
+
+button.launcher-app-btn {
+    background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.22) 0%,
+        rgba(255, 255, 255, 0.11) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-top-color: rgba(255, 255, 255, 0.42);
+    border-radius: 20px;
+    padding: 12px 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18),
+                inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transition: transform 150ms cubic-bezier(0.2, 0.9, 0.3, 1.0),
+                background-image 150ms ease,
+                border-color 150ms ease,
+                box-shadow 150ms ease;
+}
+
+button.launcher-app-btn:hover {
+    transform: translateY(-4px) scale(1.05);
+    background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.36) 0%,
+        rgba(255, 255, 255, 0.20) 100%
+    );
+    border-color: rgba(255, 168, 82, 0.78);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26),
+                0 0 12px rgba(255, 138, 43, 0.28),
+                inset 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+
+.launcher-app-label {
+    color: #f3f5f8;
+    font-weight: 600;
+    font-size: 12px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.launcher-squircle-card {
+    background: transparent;
+    padding: 46px 56px;
+}
+
+/* Half-Sized Frosted Session Cards (Log Out / Restart / Power Off) */
+button.launcher-session-btn {
+    border-radius: 14px;
+    padding: 6px 8px;
+    color: #f3f5f8;
+}
+
+button.launcher-session-btn:hover {
+    transform: translateY(-2px) scale(1.04);
+}
+
+button.launcher-session-btn.danger:hover {
+    border-color: rgba(255, 95, 86, 0.85);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26),
+                0 0 12px rgba(255, 95, 86, 0.35),
+                inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.launcher-session-label {
+    color: #f3f5f8;
+    font-weight: 600;
+    font-size: 11px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+/* Smooth Live Drag-and-Drop Reorder Animations */
+button.dock-icon-btn {
+    transition: transform 190ms cubic-bezier(0.2, 0.9, 0.3, 1.0),
+                opacity 150ms ease,
+                background-color 150ms ease;
+}
+
+button.dock-icon-btn.dock-dragging-source {
+    opacity: 0.28;
+    transform: scale(0.90);
+}
+
+window.edge-bottom button.dock-icon-btn.dock-shift-from-prev,
+window.edge-top button.dock-icon-btn.dock-shift-from-prev {
+    transition: none;
+    transform: translateX(-28px);
+}
+
+window.edge-bottom button.dock-icon-btn.dock-shift-from-next,
+window.edge-top button.dock-icon-btn.dock-shift-from-next {
+    transition: none;
+    transform: translateX(28px);
+}
+
+window.edge-left button.dock-icon-btn.dock-shift-from-prev,
+window.edge-right button.dock-icon-btn.dock-shift-from-prev {
+    transition: none;
+    transform: translateY(-28px);
+}
+
+window.edge-left button.dock-icon-btn.dock-shift-from-next,
+window.edge-right button.dock-icon-btn.dock-shift-from-next {
+    transition: none;
+    transform: translateY(28px);
+}

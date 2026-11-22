@@ -1,0 +1,103 @@
+#ifndef DOCK_H
+#define DOCK_H
+
+#include <gtk/gtk.h>
+#include <gio/gio.h>
+#include <gio/gdesktopappinfo.h>
+#include <gdk/wayland/gdkwayland.h>
+#include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
+
+#ifndef DATADIR
+#define DATADIR "/usr/local/share/blurred_dock"
+#endif
+
+typedef enum
+{
+    DOCK_EDGE_BOTTOM = 0,
+    DOCK_EDGE_LEFT,
+    DOCK_EDGE_RIGHT,
+    DOCK_EDGE_TOP
+} DockEdge;
+
+typedef struct
+{
+    struct zwlr_foreign_toplevel_handle_v1 *handle;
+    char *app_id;
+    char *title;
+    gboolean activated;
+    gboolean minimized;
+    gboolean maximized;
+} ToplevelWindow;
+
+typedef struct
+{
+    GtkWidget *window;
+    GtkWidget *root_box;
+    GtkWidget *dock_pill_overlay;
+    GtkWidget *dock_bg_canvas;
+    GtkWidget *items_box;
+    GtkWidget *launcher_btn;
+
+    /* App Grid Launcher Overlay (2-in-1) */
+    GtkWidget *launcher_window;
+    GtkWidget *launcher_flowbox;
+    GtkWidget *launcher_search;
+    gboolean launcher_visible;
+
+    /* Persistent Settings (~/.config/blurred_dock/dock.ini) */
+    DockEdge edge;
+    gboolean autohide;
+    int icon_size;
+    GList *pinned_app_ids; /* List of char* (.desktop IDs) */
+
+    /* Auto-hide state */
+    gboolean is_hidden;
+    gboolean pointer_inside;
+    gboolean popover_open;
+    guint hide_timer_id;
+    guint anim_timer_id;
+    int current_margin;
+
+    /* Wayland Foreign Toplevel Protocol */
+    struct wl_display *wl_display;
+    struct wl_registry *wl_registry;
+    struct zwlr_foreign_toplevel_manager_v1 *toplevel_manager;
+    struct wl_seat *wl_seat;
+    GList *toplevels; /* List of ToplevelWindow* */
+} DockState;
+
+/* dock_squircle.c */
+void on_draw_dock_squircle(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data);
+void on_draw_launcher_squircle(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data);
+
+/* dock_apps.c */
+void move_pinned_app_before_or_after(DockState *state, const char *src_app_id, const char *target_app_id, gboolean place_after);
+void pin_app_before_or_after(DockState *state, const char *src_app_id, const char *target_app_id, gboolean place_after);
+void load_dock_settings(DockState *state);
+void save_dock_settings(DockState *state);
+gboolean is_app_pinned(DockState *state, const char *app_id);
+void pin_app_to_dock(DockState *state, const char *app_id);
+void unpin_app_from_dock(DockState *state, const char *app_id);
+void swap_pinned_apps(DockState *state, const char *app_id_a, const char *app_id_b);
+GDesktopAppInfo *resolve_desktop_app_info(const char *app_id_or_wmclass);
+void launch_app_new_instance(const char *app_id);
+
+/* dock_toplevels.c */
+gboolean app_id_matches(const char *slot_app_id, const char *toplevel_app_id);
+void init_foreign_toplevel_manager(DockState *state);
+GList *get_toplevels_for_app(DockState *state, const char *app_id);
+void activate_toplevel_window(DockState *state, ToplevelWindow *tw);
+void minimize_toplevel_window(ToplevelWindow *tw);
+void close_toplevel_window(ToplevelWindow *tw);
+
+/* dock_launcher.c */
+void build_launcher_overlay(DockState *state);
+void toggle_launcher_overlay(DockState *state);
+void hide_launcher_overlay(DockState *state);
+
+/* dock_ui.c */
+void apply_dock_edge_and_layout(DockState *state);
+void rebuild_dock_items(DockState *state);
+void activate_dock(GtkApplication *app, gpointer user_data);
+
+#endif /* DOCK_H */

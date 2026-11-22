@@ -1,0 +1,7 @@
+build/
+*.o
+*.deb
+*.rpm
+*.tar.gz
+.cache/
+compile_commands.json
