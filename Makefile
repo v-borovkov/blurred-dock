@@ -2,6 +2,7 @@ CC        = gcc
 PREFIX   ?= /usr/local
 BINDIR    = $(PREFIX)/bin
 DATADIR   = $(PREFIX)/share/blurred_dock
+APPDIR    = $(PREFIX)/share/applications
 
 PKGS      = gtk4 gtk4-layer-shell-0 gio-unix-2.0 wayland-client
 CFLAGS    = -Wall -O2 -DDATADIR=\"$(DATADIR)\" -Ibuild $(shell pkg-config --cflags $(PKGS))
@@ -73,6 +74,7 @@ run: $(TARGET)
 install: $(TARGET)
 	install -Dm755 $(TARGET) $(DESTDIR)$(BINDIR)/blurred_dock
 	install -Dm644 src/dock.css $(DESTDIR)$(DATADIR)/dock.css
+	install -Dm644 blurred_dock.desktop $(DESTDIR)$(APPDIR)/blurred_dock.desktop
 
 clean:
 	rm -rf $(BUILD_DIR)

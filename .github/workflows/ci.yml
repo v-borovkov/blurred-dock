@@ -1,0 +1,31 @@
+name: CI Build & Test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build & test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libgtk-4-dev \
+            libgtk4-layer-shell-dev \
+            libwayland-dev \
+            wayland-protocols \
+            xvfb
+
+      - name: Build release binary
+        run: make -j$(nproc)
+
+      - name: Run unit tests under ASan/UBSan
+        run: make test

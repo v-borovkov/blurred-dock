@@ -154,6 +154,7 @@ static void on_launcher_app_clicked(GtkButton *btn, gpointer user_data)
 {
     (void)btn;
     LauncherItemData *lid = (LauncherItemData *)user_data;
+    start_app_launch_bounce(lid->state, lid->app_id);
     launch_app_new_instance(lid->app_id);
     hide_launcher_overlay(lid->state);
 }
@@ -423,6 +424,7 @@ void build_launcher_overlay(DockState *state)
     gtk_overlay_set_child(GTK_OVERLAY(card_overlay), card);
     GtkWidget *bg_canvas = gtk_drawing_area_new();
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(bg_canvas), on_draw_launcher_squircle, NULL, NULL);
+    blurred_theme_register_canvas(bg_canvas);
     gtk_widget_set_can_target(bg_canvas, FALSE);
     gtk_overlay_add_overlay(GTK_OVERLAY(card_overlay), bg_canvas);
     gtk_widget_insert_before(bg_canvas, card_overlay, card);

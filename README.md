@@ -4,6 +4,8 @@ A lightweight, translucent Wayland dock and 2-in-1 application grid launcher wri
 
 > **Note:** Blurred Dock is currently in beta. While core file operations and automated tests are in place, please report any compositor-specific quirks or edge cases via GitHub Issues.
 
+![Blurred Files Preview](screenshots/preview.png)
+
 ## Features
 - **4-Edge Layer-Shell Docking:** Anchor to Bottom, Left, Right, or Top with smooth auto-hide.
 - **Live Drag-and-Drop Reordering & Auto-Pinning:** Drag pinned icons to reorder with high-DPI ghost icons and live slot shifting, or drag unpinned running apps across the divider to pin them in place.

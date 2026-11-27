@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Blurred Dock
+Comment=Translucent superellipse Wayland dock and 2-in-1 app launcher
+Exec=blurred_dock
+Icon=view-app-grid-symbolic
+Terminal=false
+Categories=System;Utility;
+Keywords=dock;launcher;wayland;layer-shell;
+OnlyShowIn=Wayfire;wlroots;
+X-GNOME-Autostart-enabled=true

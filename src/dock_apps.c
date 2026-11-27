@@ -318,6 +318,16 @@ GDesktopAppInfo *resolve_desktop_app_info(const char *app_id_or_wmclass)
     return matched;
 }
 
+static void notify_wayfire_app_launching(void)
+{
+    char *dir = g_build_filename(g_get_user_config_dir(), "blurred", NULL);
+    g_mkdir_with_parents(dir, 0755);
+    char *flag = g_build_filename(dir, "launching", NULL);
+    g_file_set_contents(flag, "1", 1, NULL);
+    g_free(flag);
+    g_free(dir);
+}
+
 void launch_app_new_instance(const char *app_id)
 {
     if (!app_id)
@@ -327,6 +337,7 @@ void launch_app_new_instance(const char *app_id)
     if (dai)
     {
         GError *err = NULL;
+        notify_wayfire_app_launching();
         if (!g_app_info_launch(G_APP_INFO(dai), NULL, NULL, &err))
         {
             if (err)

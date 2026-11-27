@@ -22,25 +22,60 @@ button.dock-icon-btn {
                 background-color 150ms ease;
 }
 
-/* Edge-aware hover-rise animation */
-window.edge-bottom button.dock-icon-btn:hover {
-    transform: translateY(-8px) scale(1.14);
-    background-color: rgba(255, 255, 255, 0.32);
+/* Keep hover pill neatly inside the dock rim while lifting the icon */
+button.dock-icon-btn:hover {
+    background-color: rgba(255, 255, 255, 0.22);
 }
 
-window.edge-top button.dock-icon-btn:hover {
-    transform: translateY(8px) scale(1.14);
-    background-color: rgba(255, 255, 255, 0.32);
+window.theme-light button.dock-icon-btn:hover {
+    background-color: rgba(24, 28, 36, 0.10);
 }
 
-window.edge-left button.dock-icon-btn:hover {
-    transform: translateX(8px) scale(1.14);
-    background-color: rgba(255, 255, 255, 0.32);
+button.dock-icon-btn .dock-app-icon,
+button.dock-launcher-btn image {
+    transition: transform 150ms cubic-bezier(0.2, 0.9, 0.3, 1.0);
 }
 
-window.edge-right button.dock-icon-btn:hover {
-    transform: translateX(-8px) scale(1.14);
-    background-color: rgba(255, 255, 255, 0.32);
+window.edge-bottom button.dock-icon-btn:hover .dock-app-icon,
+window.edge-bottom button.dock-launcher-btn:hover image {
+    transform: translateY(-4px) scale(1.12);
+}
+
+window.edge-top button.dock-icon-btn:hover .dock-app-icon,
+window.edge-top button.dock-launcher-btn:hover image {
+    transform: translateY(4px) scale(1.12);
+}
+
+window.edge-left button.dock-icon-btn:hover .dock-app-icon,
+window.edge-left button.dock-launcher-btn:hover image {
+    transform: translateX(4px) scale(1.12);
+}
+
+window.edge-right button.dock-icon-btn:hover .dock-app-icon,
+window.edge-right button.dock-launcher-btn:hover image {
+    transform: translateX(-4px) scale(1.12);
+}
+
+popover.dock-tooltip-popover > contents {
+    background-color: rgba(28, 33, 44, 0.92);
+    border: 1px solid @accent_mid;
+    border-radius: 12px;
+    padding: 5px 12px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), 0 0 10px @accent_glow;
+}
+
+window.theme-light popover.dock-tooltip-popover > contents {
+    background-color: rgba(248, 250, 254, 0.96);
+}
+
+.dock-tooltip-label {
+    color: #f3f5f8;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+window.theme-light .dock-tooltip-label {
+    color: #181C24;
 }
 
 .dock-running-dot {
@@ -192,4 +227,134 @@ window.edge-left button.dock-icon-btn.dock-shift-from-next,
 window.edge-right button.dock-icon-btn.dock-shift-from-next {
     transition: none;
     transform: translateY(28px);
+}
+/* === Dynamic Suite Theme Overrides (Live-Synced via blurred_theme.c) === */
+@define-color accent_start #FFB857;
+@define-color accent_mid #FF6B00;
+@define-color accent_end #D14000;
+@define-color accent_glow rgba(255, 107, 0, 0.55);
+@define-color accent_tint_soft rgba(255, 107, 0, 0.18);
+@define-color accent_tint_strong rgba(255, 107, 0, 0.30);
+
+.dock-running-dot.focused {
+    background-color: @accent_mid;
+    box-shadow: 0 0 6px @accent_glow;
+}
+
+button.launcher-app-btn:hover {
+    border-color: @accent_mid;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26),
+                0 0 12px @accent_glow,
+                inset 0 1px 0 rgba(255, 255, 255, 0.48);
+}
+
+button.dock-menu-btn:hover {
+    background-color: @accent_tint_soft;
+    color: @accent_mid;
+}
+
+entry.launcher-search-entry:focus-within {
+    border-color: @accent_mid;
+    box-shadow: 0 0 12px @accent_glow;
+}
+
+/* === Frosted Alabaster Light Appearance === */
+window.theme-light button.dock-launcher-btn {
+    color: #181C24;
+}
+
+window.theme-light .dock-running-dot {
+    background-color: rgba(24, 28, 36, 0.42);
+}
+
+window.theme-light .dock-running-dot.focused {
+    background-color: @accent_mid;
+    box-shadow: 0 0 6px @accent_glow;
+}
+
+window.theme-light entry.launcher-search-entry {
+    background-color: rgba(255, 255, 255, 0.85);
+    border-color: rgba(24, 28, 36, 0.18);
+    color: #181C24;
+}
+
+window.theme-light button.launcher-app-btn {
+    background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.82) 0%,
+        rgba(238, 243, 250, 0.72) 100%
+    );
+    border-color: rgba(24, 28, 36, 0.14);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+window.theme-light button.launcher-app-btn:hover {
+    background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.96) 0%,
+        rgba(244, 248, 254, 0.90) 100%
+    );
+    border-color: @accent_mid;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14), 0 0 12px @accent_glow;
+}
+
+window.theme-light .launcher-app-label,
+window.theme-light .launcher-session-label,
+window.theme-light button.launcher-session-btn {
+    color: #181C24;
+    text-shadow: none;
+}
+
+/* === App Launch Bounce Animation (Edge-Aware) === */
+@keyframes dock-bounce-bottom {
+    0%, 100% { transform: translateY(0) scale(1.0); }
+    18%      { transform: translateY(-2px) scale(1.06, 0.92); }
+    48%      { transform: translateY(-18px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
+    78%      { transform: translateY(0) scale(1.04, 0.94); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    90%      { transform: translateY(-4px) scale(0.99, 1.01); }
+}
+
+@keyframes dock-bounce-top {
+    0%, 100% { transform: translateY(0) scale(1.0); }
+    18%      { transform: translateY(2px) scale(1.06, 0.92); }
+    48%      { transform: translateY(18px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
+    78%      { translateY(0) scale(1.04, 0.94); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    90%      { transform: translateY(4px) scale(0.99, 1.01); }
+}
+
+@keyframes dock-bounce-left {
+    0%, 100% { transform: translateX(0) scale(1.0); }
+    18%      { transform: translateX(2px) scale(0.92, 1.06); }
+    48%      { transform: translateX(18px) scale(1.05, 0.96); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
+    78%      { translateX(0) scale(0.94, 1.04); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    90%      { transform: translateX(4px) scale(1.01, 0.99); }
+}
+
+@keyframes dock-bounce-right {
+    0%, 100%' { transform: translateX(0) scale(1.0); }
+    18%      { transform: translateX(-2px) scale(0.92, 1.06); }
+    48%      { transform: translateX(-18px) scale(1.05, 0.96); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
+    78%      { transform: translateX(0) scale(0.94, 1.04); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    90%      { transform: translateX(-4px) scale(1.01, 0.99); }
+}
+
+window.edge-bottom button.dock-icon-btn.dock-icon-bouncing .dock-app-icon {
+    animation: dock-bounce-bottom 760ms cubic-bezier(0.28, 0.84, 0.42, 1.0) infinite;
+}
+
+window.edge-top button.dock-icon-btn.dock-icon-bouncing .dock-app-icon {
+    animation: dock-bounce-top 760ms cubic-bezier(0.28, 0.84, 0.42, 1.0) infinite;
+}
+
+window.edge-left button.dock-icon-btn.dock-icon-bouncing .dock-app-icon {
+    animation: dock-bounce-left 760ms cubic-bezier(0.28, 0.84, 0.42, 1.0) infinite;
+}
+
+window.edge-right button.dock-icon-btn.dock-icon-bouncing .dock-app-icon {
+    animation: dock-bounce-right 760ms cubic-bezier(0.28, 0.84, 0.42, 1.0) infinite;
+}
+
+button.dock-menu-btn.danger:hover {
+    background-color: rgba(255, 82, 82, 0.16);
+    color: #ff4d4d;
 }

@@ -3,6 +3,7 @@
 
 #include <gtk/gtk.h>
 #include <gio/gio.h>
+#include "blurred_theme.h"
 #include <gio/gdesktopappinfo.h>
 #include <gdk/wayland/gdkwayland.h>
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
@@ -63,7 +64,8 @@ typedef struct
     struct wl_registry *wl_registry;
     struct zwlr_foreign_toplevel_manager_v1 *toplevel_manager;
     struct wl_seat *wl_seat;
-    GList *toplevels; /* List of ToplevelWindow* */
+    GList *toplevels;
+    GList *launching_apps; /* List of ToplevelWindow* */
 } DockState;
 
 /* dock_squircle.c */
@@ -96,8 +98,12 @@ void toggle_launcher_overlay(DockState *state);
 void hide_launcher_overlay(DockState *state);
 
 /* dock_ui.c */
+void start_app_launch_bounce(DockState *state, const char *app_id);
+gboolean is_app_launching(DockState *state, const char *app_id);
 void apply_dock_edge_and_layout(DockState *state);
 void rebuild_dock_items(DockState *state);
+void start_app_launch_bounce(DockState *state, const char *app_id);
+gboolean is_app_launching(DockState *state, const char *app_id);
 void activate_dock(GtkApplication *app, gpointer user_data);
 
 #endif /* DOCK_H */
