@@ -54,7 +54,7 @@ static gboolean animate_dock_margin_cb(gpointer user_data)
     else
         state->current_margin += step;
 
-    if (gtk_layer_is_supported() && gtk_layer_is_layer_window(GTK_WINDOW(state->window)))
+    if ((GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()) && gtk_layer_is_supported()) && gtk_layer_is_layer_window(GTK_WINDOW(state->window)))
         gtk_layer_set_margin(GTK_WINDOW(state->window), to_layer_edge(state->edge), state->current_margin);
     gtk_widget_queue_resize(state->window);
     return G_SOURCE_CONTINUE;
@@ -1013,7 +1013,7 @@ void apply_dock_edge_and_layout(DockState *state)
 {
     GtkWindow *win = GTK_WINDOW(state->window);
 
-    if (gtk_layer_is_supported() && gtk_layer_is_layer_window(win))
+    if ((GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()) && gtk_layer_is_supported()) && gtk_layer_is_layer_window(win))
     {
         gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_BOTTOM, state->edge == DOCK_EDGE_BOTTOM);
         gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_LEFT, state->edge == DOCK_EDGE_LEFT);
@@ -1065,7 +1065,7 @@ static void create_dock_layer_window(GtkApplication *app, DockState *state)
     gtk_window_set_resizable(GTK_WINDOW(window), TRUE);
     gtk_widget_add_css_class(window, "blurred-dock-window");
     state->window = window;
-    if (gtk_layer_is_supported())
+    if ((GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()) && gtk_layer_is_supported()))
     {
         gtk_layer_init_for_window(GTK_WINDOW(window));
         gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_TOP);

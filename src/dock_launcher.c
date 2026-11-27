@@ -395,7 +395,7 @@ void build_launcher_overlay(DockState *state)
     gtk_window_set_decorated(GTK_WINDOW(win), FALSE);
     gtk_widget_add_css_class(win, "launcher-backdrop-window");
     state->launcher_window = win;
-    if (gtk_layer_is_supported())
+    if ((GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()) && gtk_layer_is_supported()))
     {
         gtk_layer_init_for_window(GTK_WINDOW(win));
         gtk_layer_set_layer(GTK_WINDOW(win), GTK_LAYER_SHELL_LAYER_OVERLAY);
