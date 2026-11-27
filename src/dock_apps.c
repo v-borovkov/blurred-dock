@@ -41,6 +41,11 @@ void save_dock_settings(DockState *state)
 
 void load_dock_settings(DockState *state)
 {
+    if (state->pinned_app_ids)
+    {
+        g_list_free_full(state->pinned_app_ids, g_free);
+        state->pinned_app_ids = NULL;
+    }
     state->edge = DOCK_EDGE_BOTTOM;
     state->autohide = FALSE;
     state->icon_size = 44;

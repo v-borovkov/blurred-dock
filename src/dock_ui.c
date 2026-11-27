@@ -134,13 +134,16 @@ static void refresh_bouncing_slot_classes(DockState *state)
          c != NULL;
          c = gtk_widget_get_next_sibling(c))
     {
-        const char *slot_id = g_object_get_data(G_OBJECT(c), "slot-app-id");
+        GtkWidget *btn = GTK_IS_REVEALER(c) ? gtk_revealer_get_child(GTK_REVEALER(c)) : c;
+        if (!btn)
+            continue;
+        const char *slot_id = g_object_get_data(G_OBJECT(btn), "slot-app-id");
         if (!slot_id)
             continue;
         if (is_app_launching(state, slot_id))
-            gtk_widget_add_css_class(c, "dock-icon-bouncing");
+            gtk_widget_add_css_class(btn, "dock-icon-bouncing");
         else
-            gtk_widget_remove_css_class(c, "dock-icon-bouncing");
+            gtk_widget_remove_css_class(btn, "dock-icon-bouncing");
     }
 }
 
@@ -534,7 +537,10 @@ static GtkWidget *find_slot_widget_for_app(DockState *state, const char *app_id)
          c != NULL;
          c = gtk_widget_get_next_sibling(c))
     {
-        const char *slot_id = g_object_get_data(G_OBJECT(c), "slot-app-id");
+        GtkWidget *btn = GTK_IS_REVEALER(c) ? gtk_revealer_get_child(GTK_REVEALER(c)) : c;
+        if (!btn)
+            continue;
+        const char *slot_id = g_object_get_data(G_OBJECT(btn), "slot-app-id");
         if (slot_id && app_id_matches(slot_id, app_id))
             return c;
     }
@@ -861,6 +867,135 @@ static void on_launcher_btn_clicked(GtkButton *btn, gpointer user_data)
     (void)btn;
     toggle_launcher_overlay((DockState *)user_data);
 }
+static gboolean reveal_new_slot_cb(gpointer user_data)
+{
+    GtkWidget *rev = GTK_WIDGET(user_data);
+    if (GTK_IS_REVEALER(rev))
+        gtk_revealer_set_reveal_child(GTK_REVEALER(rev), TRUE);
+    g_object_unref(rev);
+    return G_SOURCE_REMOVE;
+}
+
+static guint dock_shrink_timer_id = 0;
+
+static void sync_dock_input_region(DockState *state)
+{
+    if (!state || !state->window || !state->dock_pill_overlay)
+        return;
+    GtkNative *native = gtk_widget_get_native(state->window);
+    GdkSurface *surf = native ? gtk_native_get_surface(native) : NULL;
+    if (!surf)
+        return;
+
+    graphene_rect_t bounds;
+    if (gtk_widget_compute_bounds(state->dock_pill_overlay, state->window, &bounds))
+    {
+        cairo_rectangle_int_t rect = {
+            (int)bounds.origin.x,
+            (int)bounds.origin.y,
+            MAX(1, (int)bounds.size.width),
+            MAX(1, (int)bounds.size.height),
+        };
+        cairo_region_t *reg = cairo_region_create_rectangle(&rect);
+        gdk_surface_set_input_region(surf, reg);
+        cairo_region_destroy(reg);
+    }
+}
+
+static gboolean finish_dock_shrink_cb(gpointer user_data)
+{
+    dock_shrink_timer_id = 0;
+    DockState *state = (DockState *)user_data;
+    if (!state || !state->items_box || !GTK_IS_BOX(state->items_box))
+        return G_SOURCE_REMOVE;
+
+    GtkWidget *c = gtk_widget_get_first_child(state->items_box);
+    while (c != NULL)
+    {
+        GtkWidget *next = gtk_widget_get_next_sibling(c);
+        if (g_object_get_data(G_OBJECT(c), "dock-closing"))
+            gtk_box_remove(GTK_BOX(state->items_box), c);
+        c = next;
+    }
+
+    if (state->window && GTK_IS_WIDGET(state->window))
+        gtk_widget_queue_resize(state->window);
+    if (state->dock_bg_canvas && GTK_IS_WIDGET(state->dock_bg_canvas))
+        gtk_widget_queue_draw(state->dock_bg_canvas);
+    sync_dock_input_region(state);
+    sync_dock_input_region(state);
+    return G_SOURCE_REMOVE;
+}
+
+static GtkWidget *wrap_slot_in_revealer(DockState *state, GtkWidget *child, const char *key, gboolean animate_in)
+{
+    gboolean is_vertical = (state->edge == DOCK_EDGE_LEFT || state->edge == DOCK_EDGE_RIGHT);
+    GtkWidget *rev = gtk_revealer_new();
+    gtk_revealer_set_transition_type(
+        GTK_REVEALER(rev),
+        is_vertical ? GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN : GTK_REVEALER_TRANSITION_TYPE_SLIDE_RIGHT);
+    gtk_revealer_set_transition_duration(GTK_REVEALER(rev), 220);
+    gtk_revealer_set_child(GTK_REVEALER(rev), child);
+    g_object_set_data_full(G_OBJECT(rev), "dock-slot-key", g_strdup(key), g_free);
+
+    if (animate_in)
+    {
+        gtk_revealer_set_reveal_child(GTK_REVEALER(rev), FALSE);
+        g_idle_add(reveal_new_slot_cb, g_object_ref(rev));
+    }
+    else
+    {
+        gtk_revealer_set_reveal_child(GTK_REVEALER(rev), TRUE);
+    }
+    return rev;
+}
+
+static void update_slot_running_dots(DockState *state, GtkWidget *btn, const char *app_id)
+{
+    if (!btn || !GTK_IS_BUTTON(btn))
+        return;
+    GtkWidget *slot_box = gtk_button_get_child(GTK_BUTTON(btn));
+    if (!slot_box || !GTK_IS_BOX(slot_box))
+        return;
+
+    GtkWidget *dots_box = NULL;
+    for (GtkWidget *c = gtk_widget_get_first_child(slot_box); c != NULL; c = gtk_widget_get_next_sibling(c))
+    {
+        if (GTK_IS_BOX(c))
+        {
+            dots_box = c;
+            break;
+        }
+    }
+    if (!dots_box)
+        return;
+
+    GtkWidget *dc;
+    while ((dc = gtk_widget_get_first_child(dots_box)) != NULL)
+        gtk_box_remove(GTK_BOX(dots_box), dc);
+
+    GList *running = get_toplevels_for_app(state, app_id);
+    guint run_count = g_list_length(running);
+    gboolean any_focused = FALSE;
+    for (GList *l = running; l != NULL; l = l->next)
+    {
+        if (((ToplevelWindow *)l->data)->activated)
+            any_focused = TRUE;
+    }
+    g_list_free(running);
+
+    guint dots_to_draw = MIN(run_count, 3u);
+    for (guint i = 0; i < dots_to_draw; i++)
+    {
+        GtkWidget *dot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_add_css_class(dot, "dock-running-dot");
+        if (any_focused)
+            gtk_widget_add_css_class(dot, "focused");
+        gtk_widget_set_size_request(dot, 5, 5);
+        gtk_box_append(GTK_BOX(dots_box), dot);
+    }
+}
+
 void rebuild_dock_items(DockState *state)
 {
     if (!state || !state->items_box || !GTK_IS_BOX(state->items_box))
@@ -868,43 +1003,51 @@ void rebuild_dock_items(DockState *state)
 
     sync_launching_apps(state);
 
-    GtkWidget *child;
-    while ((child = gtk_widget_get_first_child(state->items_box)) != NULL)
-    {
-        gtk_box_remove(GTK_BOX(state->items_box), child);
-    }
-
-    /* 1. Built-in 2-in-1 App Launcher Button */
-    GtkWidget *launcher_btn = gtk_button_new();
-    gtk_widget_add_css_class(launcher_btn, "dock-icon-btn");
-    gtk_widget_add_css_class(launcher_btn, "dock-launcher-btn");
-    attach_dock_button_tooltip(launcher_btn, state, "Applications");
-    GtkWidget *l_icon = gtk_image_new_from_icon_name("view-app-grid-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(l_icon), state->icon_size - 6);
-    gtk_button_set_child(GTK_BUTTON(launcher_btn), l_icon);
-    g_signal_connect(launcher_btn, "clicked", G_CALLBACK(on_launcher_btn_clicked), state);
-    gtk_box_append(GTK_BOX(state->items_box), launcher_btn);
-
     gboolean is_vertical = (state->edge == DOCK_EDGE_LEFT || state->edge == DOCK_EDGE_RIGHT);
     GtkOrientation sep_orient = is_vertical ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
 
-    gtk_box_append(GTK_BOX(state->items_box), gtk_separator_new(sep_orient));
+    GtkWidget *first = gtk_widget_get_first_child(state->items_box);
+    const char *first_key = first ? g_object_get_data(G_OBJECT(first), "dock-slot-key") : NULL;
+    gboolean initial_build = (g_strcmp0(first_key, "__launcher__") != 0);
 
-    /* 2. Pinned Applications */
+    if (initial_build)
+    {
+        GtkWidget *old_c;
+        while ((old_c = gtk_widget_get_first_child(state->items_box)) != NULL)
+            gtk_box_remove(GTK_BOX(state->items_box), old_c);
+
+        GtkWidget *launcher_btn = gtk_button_new();
+        gtk_widget_add_css_class(launcher_btn, "dock-icon-btn");
+        gtk_widget_add_css_class(launcher_btn, "dock-launcher-btn");
+        attach_dock_button_tooltip(launcher_btn, state, "Applications");
+        GtkWidget *l_icon = gtk_image_new_from_icon_name("view-app-grid-symbolic");
+        gtk_image_set_pixel_size(GTK_IMAGE(l_icon), state->icon_size - 6);
+        gtk_button_set_child(GTK_BUTTON(launcher_btn), l_icon);
+        g_signal_connect(launcher_btn, "clicked", G_CALLBACK(on_launcher_btn_clicked), state);
+        g_object_set_data_full(G_OBJECT(launcher_btn), "dock-slot-key", g_strdup("__launcher__"), g_free);
+        gtk_box_append(GTK_BOX(state->items_box), launcher_btn);
+
+        GtkWidget *main_sep = gtk_separator_new(sep_orient);
+        g_object_set_data_full(G_OBJECT(main_sep), "dock-slot-key", g_strdup("__main_sep__"), g_free);
+        gtk_box_append(GTK_BOX(state->items_box), main_sep);
+    }
+
+    GPtrArray *desired_keys = g_ptr_array_new_with_free_func(g_free);
+    GPtrArray *desired_ids = g_ptr_array_new_with_free_func(g_free);
+
     for (GList *l = state->pinned_app_ids; l != NULL; l = l->next)
     {
         const char *app_id = (const char *)l->data;
-        gtk_box_append(GTK_BOX(state->items_box), create_dock_slot_widget(state, app_id));
+        g_ptr_array_add(desired_keys, g_strdup_printf("pin:%s", app_id));
+        g_ptr_array_add(desired_ids, g_strdup(app_id));
     }
 
-    /* 3. Unpinned Currently-Running Applications (with GNOME-style separator) */
     GList *added_unpinned = NULL;
-    GtkWidget *unpinned_sep = NULL;
-
+    gboolean has_unpinned_sep = FALSE;
     for (GList *l = state->toplevels; l != NULL; l = l->next)
     {
         ToplevelWindow *tw = (ToplevelWindow *)l->data;
-        if (!tw->app_id || *tw->app_id == '\0')
+        if (!tw->app_id || *tw->app_id == 0)
             continue;
         if (g_strcmp0(tw->app_id, "blurred-desktop") == 0 ||
             g_strcmp0(tw->app_id, "blurred-dock") == 0 ||
@@ -924,41 +1067,114 @@ void rebuild_dock_items(DockState *state)
         }
         if (!already)
         {
-            if (!unpinned_sep && state->pinned_app_ids != NULL)
+            if (!has_unpinned_sep && state->pinned_app_ids != NULL)
             {
-                unpinned_sep = gtk_separator_new(sep_orient);
-                gtk_box_append(GTK_BOX(state->items_box), unpinned_sep);
+                has_unpinned_sep = TRUE;
+                g_ptr_array_add(desired_keys, g_strdup("__unpinned_sep__"));
+                g_ptr_array_add(desired_ids, g_strdup(""));
             }
             added_unpinned = g_list_prepend(added_unpinned, tw->app_id);
-            gtk_box_append(GTK_BOX(state->items_box), create_dock_slot_widget(state, tw->app_id));
+            g_ptr_array_add(desired_keys, g_strdup_printf("run:%s", tw->app_id));
+            g_ptr_array_add(desired_ids, g_strdup(tw->app_id));
         }
     }
     g_list_free(added_unpinned);
 
-    guint new_slot_count = 0;
-    for (GtkWidget *c = gtk_widget_get_first_child(state->items_box);
-         c != NULL;
-         c = gtk_widget_get_next_sibling(c))
+    GtkWidget *c = gtk_widget_get_first_child(state->items_box);
+    while (c != NULL)
     {
-        new_slot_count++;
+        GtkWidget *next = gtk_widget_get_next_sibling(c);
+        const char *k = g_object_get_data(G_OBJECT(c), "dock-slot-key");
+        if (k && g_strcmp0(k, "__launcher__") != 0 && g_strcmp0(k, "__main_sep__") != 0)
+        {
+            gboolean found = FALSE;
+            for (guint i = 0; i < desired_keys->len; i++)
+            {
+                if (g_strcmp0(k, (const char *)g_ptr_array_index(desired_keys, i)) == 0)
+                {
+                    found = TRUE;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                if (GTK_IS_REVEALER(c) && !initial_build)
+                {
+                    if (!g_object_get_data(G_OBJECT(c), "dock-closing"))
+                    {
+                        g_object_set_data(G_OBJECT(c), "dock-closing", GINT_TO_POINTER(1));
+                        gtk_revealer_set_reveal_child(GTK_REVEALER(c), FALSE);
+                    }
+                    if (dock_shrink_timer_id != 0)
+                        g_source_remove(dock_shrink_timer_id);
+                    dock_shrink_timer_id = g_timeout_add(235, finish_dock_shrink_cb, state);
+                }
+                else
+                {
+                    gtk_box_remove(GTK_BOX(state->items_box), c);
+                }
+            }
+        }
+        c = next;
     }
 
-    static guint last_slot_count = 0;
-    gboolean count_changed = (last_slot_count != 0 && new_slot_count != last_slot_count);
-    last_slot_count = new_slot_count;
+    GtkWidget *anchor = gtk_widget_get_first_child(state->items_box);
+    if (anchor)
+        anchor = gtk_widget_get_next_sibling(anchor);
 
-    GApplication *gapp = g_application_get_default();
-    if (count_changed && gapp && GTK_IS_APPLICATION(gapp) &&
-        state->window && GTK_IS_WINDOW(state->window))
+    for (guint i = 0; i < desired_keys->len; i++)
     {
-        GtkWidget *old_win = state->window;
-        create_dock_layer_window(GTK_APPLICATION(gapp), state);
-        gtk_window_destroy(GTK_WINDOW(old_win));
-        return;
-    }
+        const char *k = (const char *)g_ptr_array_index(desired_keys, i);
+        const char *app_id = (const char *)g_ptr_array_index(desired_ids, i);
 
-    gtk_widget_queue_resize(state->window);
-    gtk_widget_queue_draw(state->dock_bg_canvas);
+        GtkWidget *existing = NULL;
+        for (GtkWidget *scan = gtk_widget_get_first_child(state->items_box);
+             scan != NULL;
+             scan = gtk_widget_get_next_sibling(scan))
+        {
+            const char *sk = g_object_get_data(G_OBJECT(scan), "dock-slot-key");
+            if (sk && g_strcmp0(sk, k) == 0)
+            {
+                existing = scan;
+                break;
+            }
+        }
+
+        if (existing)
+        {
+            if (GTK_IS_REVEALER(existing))
+            {
+                g_object_set_data(G_OBJECT(existing), "dock-closing", NULL);
+                gtk_revealer_set_reveal_child(GTK_REVEALER(existing), TRUE);
+                GtkWidget *btn = gtk_revealer_get_child(GTK_REVEALER(existing));
+                update_slot_running_dots(state, btn, app_id);
+            }
+            if (anchor && existing != anchor)
+                gtk_box_reorder_child_after(GTK_BOX(state->items_box), existing, anchor);
+            anchor = existing;
+        }
+        else
+        {
+            GtkWidget *new_widget = NULL;
+            if (g_strcmp0(k, "__unpinned_sep__") == 0)
+            {
+                new_widget = wrap_slot_in_revealer(state, gtk_separator_new(sep_orient), k, !initial_build);
+            }
+            else
+            {
+                GtkWidget *btn = create_dock_slot_widget(state, app_id);
+                new_widget = wrap_slot_in_revealer(state, btn, k, !initial_build);
+            }
+            gtk_box_insert_child_after(GTK_BOX(state->items_box), new_widget, anchor);
+anchor = new_widget;
+}
+}
+g_ptr_array_free(desired_keys, TRUE);
+g_ptr_array_free(desired_ids, TRUE);
+if (state->window && GTK_IS_WIDGET(state->window))
+gtk_widget_queue_resize(state->window);
+if (state->dock_bg_canvas && GTK_IS_WIDGET(state->dock_bg_canvas))
+gtk_widget_queue_draw(state->dock_bg_canvas);
 }
 void apply_dock_edge_and_layout(DockState *state)
 {
@@ -1029,6 +1245,8 @@ static void create_dock_layer_window(GtkApplication *app, DockState *state)
     g_signal_connect(hover_ctrl, "leave", G_CALLBACK(on_dock_pointer_leave), state);
     gtk_widget_add_controller(window, hover_ctrl);
     GtkWidget *overlay = gtk_overlay_new();
+    gtk_widget_set_halign(overlay, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(overlay, GTK_ALIGN_CENTER);
     state->dock_pill_overlay = overlay;
     GtkWidget *items_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_add_css_class(items_box, "dock-items-container");
@@ -1046,23 +1264,14 @@ static void create_dock_layer_window(GtkApplication *app, DockState *state)
     rebuild_dock_items(state);
     gtk_window_present(GTK_WINDOW(window));
 }
-static void on_dock_ini_changed(GFileMonitor *monitor,
-                                GFile *file,
-                                GFile *other_file,
-                                GFileMonitorEvent event_type,
-                                gpointer user_data)
-{
-    (void)monitor;
-    (void)file;
-    (void)other_file;
-    if (event_type != G_FILE_MONITOR_EVENT_CHANGED &&
-        event_type != G_FILE_MONITOR_EVENT_CREATED &&
-        event_type != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT)
-        return;
+static guint dock_ini_reload_timer_id = 0;
 
+static gboolean apply_reloaded_dock_ini_cb(gpointer user_data)
+{
+    dock_ini_reload_timer_id = 0;
     DockState *state = (DockState *)user_data;
     if (!state)
-        return;
+        return G_SOURCE_REMOVE;
 
     DockEdge prev_edge = state->edge;
     int prev_size = state->icon_size;
@@ -1079,12 +1288,39 @@ static void on_dock_ini_changed(GFileMonitor *monitor,
             create_dock_layer_window(GTK_APPLICATION(gapp), state);
             gtk_window_destroy(GTK_WINDOW(old_win));
         }
+        else
+        {
+            if (state->edge != prev_edge)
+                apply_dock_edge_and_layout(state);
+            rebuild_dock_items(state);
+        }
     }
+
     if (state->autohide != prev_hide)
     {
         state->is_hidden = state->autohide;
         trigger_dock_slide(state);
     }
+    return G_SOURCE_REMOVE;
+}
+
+static void on_dock_ini_changed(GFileMonitor *monitor,
+                                GFile *file,
+                                GFile *other_file,
+                                GFileMonitorEvent event_type,
+                                gpointer user_data)
+{
+    (void)monitor;
+    (void)file;
+    (void)other_file;
+    if (event_type != G_FILE_MONITOR_EVENT_CHANGED &&
+        event_type != G_FILE_MONITOR_EVENT_CREATED &&
+        event_type != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT)
+        return;
+
+    if (dock_ini_reload_timer_id != 0)
+        g_source_remove(dock_ini_reload_timer_id);
+    dock_ini_reload_timer_id = g_timeout_add(60, apply_reloaded_dock_ini_cb, user_data);
 }
 
 void activate_dock(GtkApplication *app, gpointer user_data)

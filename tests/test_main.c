@@ -384,9 +384,24 @@ static void test_separator_lifecycle(void)
         count_with_unpinned++;
     }
     g_assert_cmpuint(count_with_unpinned, ==, 5);
-    /* Once vivaldi-bin is pinned into the dock, the second separator disappears -> 4 children */
+    /* Once vivaldi-bin is pinned into the dock, the second separator slides shut -> 4 active children */
     pin_app_before_or_after(state, "vivaldi-bin", "foot.desktop", TRUE);
     rebuild_dock_items(state);
+    guint count_active_after_pin = 0;
+    for (GtkWidget *c = gtk_widget_get_first_child(state->items_box);
+         c != NULL;
+         c = gtk_widget_get_next_sibling(c))
+    {
+        if (!g_object_get_data(G_OBJECT(c), "dock-closing"))
+            count_active_after_pin++;
+    }
+    g_assert_cmpuint(count_active_after_pin, ==, 4);
+
+    /* Wait 250ms for the shrink animation timer to reap closing revealers */
+    gint64 deadline = g_get_monotonic_time() + 250 * G_TIME_SPAN_MILLISECOND;
+    while (g_get_monotonic_time() < deadline)
+        g_main_context_iteration(NULL, FALSE);
+
     guint count_after_pin = 0;
     for (GtkWidget *c = gtk_widget_get_first_child(state->items_box);
          c != NULL;
