@@ -54,7 +54,8 @@ static gboolean animate_dock_margin_cb(gpointer user_data)
     else
         state->current_margin += step;
 
-    gtk_layer_set_margin(GTK_WINDOW(state->window), to_layer_edge(state->edge), state->current_margin);
+    if (gtk_layer_is_supported() && gtk_layer_is_layer_window(GTK_WINDOW(state->window)))
+        gtk_layer_set_margin(GTK_WINDOW(state->window), to_layer_edge(state->edge), state->current_margin);
     gtk_widget_queue_resize(state->window);
     return G_SOURCE_CONTINUE;
 }
@@ -1064,11 +1065,14 @@ static void create_dock_layer_window(GtkApplication *app, DockState *state)
     gtk_window_set_resizable(GTK_WINDOW(window), TRUE);
     gtk_widget_add_css_class(window, "blurred-dock-window");
     state->window = window;
-    gtk_layer_init_for_window(GTK_WINDOW(window));
-    gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_TOP);
-    gtk_layer_set_namespace(GTK_WINDOW(window), "blurred-dock");
-    gtk_layer_set_exclusive_zone(GTK_WINDOW(window), 0);
-    gtk_layer_set_keyboard_mode(GTK_WINDOW(window), GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+    if (gtk_layer_is_supported())
+    {
+        gtk_layer_init_for_window(GTK_WINDOW(window));
+        gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_TOP);
+        gtk_layer_set_namespace(GTK_WINDOW(window), "blurred-dock");
+        gtk_layer_set_exclusive_zone(GTK_WINDOW(window), 0);
+        gtk_layer_set_keyboard_mode(GTK_WINDOW(window), GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+    }
     GtkEventController *hover_ctrl = gtk_event_controller_motion_new();
     g_signal_connect(hover_ctrl, "enter", G_CALLBACK(on_dock_pointer_enter), state);
     g_signal_connect(hover_ctrl, "leave", G_CALLBACK(on_dock_pointer_leave), state);
