@@ -1,3 +1,4 @@
+VERSION ?= 0.1.0
 CC        = gcc
 PREFIX   ?= /usr/local
 BINDIR    = $(PREFIX)/bin
