@@ -415,40 +415,7 @@ static void on_ctx_pin_toggle(GtkButton *btn, gpointer user_data)
         pin_app_to_dock(dsd->state, dsd->app_id);
 }
 
-static void set_dock_edge_from_menu(GtkButton *btn, DockState *state, DockEdge edge)
-{
-    GtkWidget *pop = gtk_widget_get_ancestor(GTK_WIDGET(btn), GTK_TYPE_POPOVER);
-    if (pop)
-        gtk_popover_popdown(GTK_POPOVER(pop));
 
-    state->popover_open = FALSE;
-    state->edge = edge;
-    save_dock_settings(state);
-
-    GtkWidget *old_win = state->window;
-    create_dock_layer_window(GTK_APPLICATION(g_application_get_default()), state);
-    if (old_win && GTK_IS_WINDOW(old_win))
-    {
-        gtk_window_destroy(GTK_WINDOW(old_win));
-    }
-}
-
-static void on_ctx_edge_bottom(GtkButton *btn, gpointer user_data)
-{
-    set_dock_edge_from_menu(btn, ((DockSlotData *)user_data)->state, DOCK_EDGE_BOTTOM);
-}
-static void on_ctx_edge_left(GtkButton *btn, gpointer user_data)
-{
-    set_dock_edge_from_menu(btn, ((DockSlotData *)user_data)->state, DOCK_EDGE_LEFT);
-}
-static void on_ctx_edge_right(GtkButton *btn, gpointer user_data)
-{
-    set_dock_edge_from_menu(btn, ((DockSlotData *)user_data)->state, DOCK_EDGE_RIGHT);
-}
-static void on_ctx_edge_top(GtkButton *btn, gpointer user_data)
-{
-    set_dock_edge_from_menu(btn, ((DockSlotData *)user_data)->state, DOCK_EDGE_TOP);
-}
 
 static void on_ctx_toggle_autohide(GtkButton *btn, gpointer user_data)
 {
@@ -506,23 +473,7 @@ static void on_dock_slot_rclick(GtkGestureClick *gesture, int n_press, double x,
     gtk_widget_add_css_class(b_pin, "dock-menu-btn");
     g_signal_connect(b_pin, "clicked", G_CALLBACK(on_ctx_pin_toggle), dsd);
     gtk_box_append(GTK_BOX(box), b_pin);
-    gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-    GtkWidget *b_bot = gtk_button_new_with_label("Dock: Bottom");
-    GtkWidget *b_left = gtk_button_new_with_label("Dock: Left");
-    GtkWidget *b_right = gtk_button_new_with_label("Dock: Right");
-    GtkWidget *b_top = gtk_button_new_with_label("Dock: Top");
-    gtk_widget_add_css_class(b_bot, "dock-menu-btn");
-    gtk_widget_add_css_class(b_left, "dock-menu-btn");
-    gtk_widget_add_css_class(b_right, "dock-menu-btn");
-    gtk_widget_add_css_class(b_top, "dock-menu-btn");
-    g_signal_connect(b_bot, "clicked", G_CALLBACK(on_ctx_edge_bottom), dsd);
-    g_signal_connect(b_left, "clicked", G_CALLBACK(on_ctx_edge_left), dsd);
-    g_signal_connect(b_right, "clicked", G_CALLBACK(on_ctx_edge_right), dsd);
-    g_signal_connect(b_top, "clicked", G_CALLBACK(on_ctx_edge_top), dsd);
-    gtk_box_append(GTK_BOX(box), b_bot);
-    gtk_box_append(GTK_BOX(box), b_left);
-    gtk_box_append(GTK_BOX(box), b_right);
-    gtk_box_append(GTK_BOX(box), b_top);
+
     gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     GtkWidget *b_hide = gtk_button_new_with_label(
         state->autohide ? "Disable Auto-Hide" : "Enable Auto-Hide");
@@ -1095,6 +1046,47 @@ static void create_dock_layer_window(GtkApplication *app, DockState *state)
     rebuild_dock_items(state);
     gtk_window_present(GTK_WINDOW(window));
 }
+static void on_dock_ini_changed(GFileMonitor *monitor,
+                                GFile *file,
+                                GFile *other_file,
+                                GFileMonitorEvent event_type,
+                                gpointer user_data)
+{
+    (void)monitor;
+    (void)file;
+    (void)other_file;
+    if (event_type != G_FILE_MONITOR_EVENT_CHANGED &&
+        event_type != G_FILE_MONITOR_EVENT_CREATED &&
+        event_type != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT)
+        return;
+
+    DockState *state = (DockState *)user_data;
+    if (!state)
+        return;
+
+    DockEdge prev_edge = state->edge;
+    int prev_size = state->icon_size;
+    gboolean prev_hide = state->autohide;
+
+    load_dock_settings(state);
+
+    if (state->edge != prev_edge || state->icon_size != prev_size)
+    {
+        GApplication *gapp = g_application_get_default();
+        if (gapp && GTK_IS_APPLICATION(gapp) && state->window && GTK_IS_WINDOW(state->window))
+        {
+            GtkWidget *old_win = state->window;
+            create_dock_layer_window(GTK_APPLICATION(gapp), state);
+            gtk_window_destroy(GTK_WINDOW(old_win));
+        }
+    }
+    if (state->autohide != prev_hide)
+    {
+        state->is_hidden = state->autohide;
+        trigger_dock_slide(state);
+    }
+}
+
 void activate_dock(GtkApplication *app, gpointer user_data)
 {
     (void)user_data;
@@ -1119,6 +1111,21 @@ void activate_dock(GtkApplication *app, gpointer user_data)
     gtk_icon_theme_add_search_path(icon_theme, local_icons);
     g_free(local_icons);
     create_dock_layer_window(app, state);
+
+    char *dock_dir = g_build_filename(g_get_user_config_dir(), "blurred_dock", NULL);
+    g_mkdir_with_parents(dock_dir, 0755);
+    char *dock_ini = g_build_filename(dock_dir, "dock.ini", NULL);
+    GFile *ini_file = g_file_new_for_path(dock_ini);
+    GFileMonitor *mon = g_file_monitor_file(ini_file, G_FILE_MONITOR_NONE, NULL, NULL);
+    if (mon)
+    {
+        g_signal_connect(mon, "changed", G_CALLBACK(on_dock_ini_changed), state);
+        g_object_set_data_full(G_OBJECT(app), "dock-ini-monitor", mon, g_object_unref);
+    }
+    g_object_unref(ini_file);
+    g_free(dock_ini);
+    g_free(dock_dir);
+
     if (state->autohide)
     {
         state->hide_timer_id = g_timeout_add(800, delayed_autohide_cb, state);
