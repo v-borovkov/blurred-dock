@@ -62,17 +62,35 @@ static void cairo_squircle_path(cairo_t *cr, double x, double y, double w, doubl
 
 void on_draw_dock_squircle(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data)
 {
-    (void)area;
-    (void)data;
     if (width <= 0 || height <= 0)
         return;
 
+    /* Always clear the full GtkWindow buffer first so shrunk edges never leave stale pixels */
+    cairo_save(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+    cairo_paint(cr);
+    cairo_restore(cr);
+
+    double box_x = 0.0, box_y = 0.0, box_w = (double)width, box_h = (double)height;
+    GtkWidget *items_box = GTK_IS_WIDGET(data) ? GTK_WIDGET(data) : NULL;
+    if (area && items_box)
+    {
+        graphene_rect_t b;
+        if (gtk_widget_compute_bounds(items_box, GTK_WIDGET(area), &b) && b.size.width > 0 && b.size.height > 0)
+        {
+            box_x = b.origin.x;
+            box_y = b.origin.y;
+            box_w = b.size.width;
+            box_h = b.size.height;
+        }
+    }
+
     const BlurredSharedTheme *bt_sh = blurred_theme_get();
     double pad = (bt_sh->shadow_enabled && bt_sh->shadow_intensity > 0.01) ? 8.0 : 2.0;
-    double x = pad;
-    double y = pad;
-    double w = (double)width - pad * 2.0;
-    double h = (double)height - pad * 2.0;
+    double x = box_x + pad;
+    double y = box_y + pad;
+    double w = box_w - pad * 2.0;
+    double h = box_h - pad * 2.0;
     if (w <= 0 || h <= 0)
         return;
 

@@ -876,8 +876,6 @@ static gboolean reveal_new_slot_cb(gpointer user_data)
     return G_SOURCE_REMOVE;
 }
 
-static guint dock_shrink_timer_id = 0;
-
 static void sync_dock_input_region(DockState *state)
 {
     if (!state || !state->window || !state->dock_pill_overlay)
@@ -901,29 +899,88 @@ static void sync_dock_input_region(DockState *state)
         cairo_region_destroy(reg);
     }
 }
+static void sync_dock_input_region(DockState *state);
+static guint dock_shrink_timer_id = 0;
 
-static gboolean finish_dock_shrink_cb(gpointer user_data)
+static void on_items_box_destroyed_cancel_shrink(GtkWidget *w, gpointer user_data)
 {
-    dock_shrink_timer_id = 0;
+    (void)w;
+    (void)user_data;
+    if (dock_shrink_timer_id != 0)
+    {
+        g_source_remove(dock_shrink_timer_id);
+        dock_shrink_timer_id = 0;
+    }
+}
+
+static gboolean animate_dock_shrink_step_cb(gpointer user_data)
+{
     DockState *state = (DockState *)user_data;
     if (!state || !state->items_box || !GTK_IS_BOX(state->items_box))
+    {
+        dock_shrink_timer_id = 0;
         return G_SOURCE_REMOVE;
+    }
+
+    gboolean is_vertical = (state->edge == DOCK_EDGE_LEFT || state->edge == DOCK_EDGE_RIGHT);
+    gboolean any_still_closing = FALSE;
+    gboolean removed_any = FALSE;
 
     GtkWidget *c = gtk_widget_get_first_child(state->items_box);
     while (c != NULL)
     {
         GtkWidget *next = gtk_widget_get_next_sibling(c);
         if (g_object_get_data(G_OBJECT(c), "dock-closing"))
-            gtk_box_remove(GTK_BOX(state->items_box), c);
+        {
+            int step = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(c), "dock-close-step")) + 1;
+            const int total_steps = 12; /* ~192ms at 60fps */
+            if (step >= total_steps)
+            {
+                gtk_box_remove(GTK_BOX(state->items_box), c);
+                removed_any = TRUE;
+            }
+            else
+            {
+                g_object_set_data(G_OBJECT(c), "dock-close-step", GINT_TO_POINTER(step));
+                double t_norm = (double)step / (double)total_steps;
+                double ease = 1.0 - (1.0 - t_norm) * (1.0 - t_norm);
+                int start_span = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(c), "dock-close-span"));
+                if (start_span <= 0)
+                    start_span = is_vertical ? gtk_widget_get_height(c) : gtk_widget_get_width(c);
+                if (start_span <= 0)
+                    start_span = state->icon_size + 16;
+                g_object_set_data(G_OBJECT(c), "dock-close-span", GINT_TO_POINTER(start_span));
+
+                int cur_span = MAX(1, (int)((double)start_span * (1.0 - ease)));
+                gtk_widget_set_opacity(c, MAX(0.0, 1.0 - ease));
+                if (is_vertical)
+                    gtk_widget_set_size_request(c, -1, cur_span);
+                else
+                    gtk_widget_set_size_request(c, cur_span, -1);
+                any_still_closing = TRUE;
+            }
+        }
         c = next;
     }
 
     if (state->window && GTK_IS_WIDGET(state->window))
+    {
         gtk_widget_queue_resize(state->window);
+        gtk_widget_queue_draw(state->window);
+    }
     if (state->dock_bg_canvas && GTK_IS_WIDGET(state->dock_bg_canvas))
         gtk_widget_queue_draw(state->dock_bg_canvas);
-    sync_dock_input_region(state);
-    sync_dock_input_region(state);
+
+    if (any_still_closing)
+        return G_SOURCE_CONTINUE;
+
+    dock_shrink_timer_id = 0;
+    if (removed_any && state->window && GTK_IS_WINDOW(state->window))
+    {
+        gtk_widget_set_visible(state->window, FALSE);
+        gtk_widget_set_visible(state->window, TRUE);
+        sync_dock_input_region(state);
+    }
     return G_SOURCE_REMOVE;
 }
 
@@ -1012,6 +1069,8 @@ void rebuild_dock_items(DockState *state)
 
     if (initial_build)
     {
+        g_signal_handlers_disconnect_by_func(state->items_box, G_CALLBACK(on_items_box_destroyed_cancel_shrink), NULL);
+        g_signal_connect(state->items_box, "destroy", G_CALLBACK(on_items_box_destroyed_cancel_shrink), NULL);
         GtkWidget *old_c;
         while ((old_c = gtk_widget_get_first_child(state->items_box)) != NULL)
             gtk_box_remove(GTK_BOX(state->items_box), old_c);
@@ -1102,12 +1161,14 @@ void rebuild_dock_items(DockState *state)
                 {
                     if (!g_object_get_data(G_OBJECT(c), "dock-closing"))
                     {
+                        int span = is_vertical ? gtk_widget_get_height(c) : gtk_widget_get_width(c);
                         g_object_set_data(G_OBJECT(c), "dock-closing", GINT_TO_POINTER(1));
-                        gtk_revealer_set_reveal_child(GTK_REVEALER(c), FALSE);
+                        g_object_set_data(G_OBJECT(c), "dock-close-step", GINT_TO_POINTER(0));
+                        g_object_set_data(G_OBJECT(c), "dock-close-span", GINT_TO_POINTER(span));
+                        gtk_widget_set_overflow(c, GTK_OVERFLOW_HIDDEN);
                     }
-                    if (dock_shrink_timer_id != 0)
-                        g_source_remove(dock_shrink_timer_id);
-                    dock_shrink_timer_id = g_timeout_add(235, finish_dock_shrink_cb, state);
+                    if (dock_shrink_timer_id == 0)
+                        dock_shrink_timer_id = g_timeout_add(16, animate_dock_shrink_step_cb, state);
                 }
                 else
                 {
@@ -1144,7 +1205,12 @@ void rebuild_dock_items(DockState *state)
         {
             if (GTK_IS_REVEALER(existing))
             {
-                g_object_set_data(G_OBJECT(existing), "dock-closing", NULL);
+                if (g_object_get_data(G_OBJECT(existing), "dock-closing"))
+                {
+                    g_object_set_data(G_OBJECT(existing), "dock-closing", NULL);
+                    gtk_widget_set_size_request(existing, -1, -1);
+                    gtk_widget_set_opacity(existing, 1.0);
+                }
                 gtk_revealer_set_reveal_child(GTK_REVEALER(existing), TRUE);
                 GtkWidget *btn = gtk_revealer_get_child(GTK_REVEALER(existing));
                 update_slot_running_dots(state, btn, app_id);
@@ -1249,6 +1315,7 @@ static void create_dock_layer_window(GtkApplication *app, DockState *state)
     gtk_widget_set_valign(overlay, GTK_ALIGN_CENTER);
     state->dock_pill_overlay = overlay;
     GtkWidget *items_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    g_signal_connect(items_box, "destroy", G_CALLBACK(on_items_box_destroyed_cancel_shrink), NULL);
     gtk_widget_add_css_class(items_box, "dock-items-container");
     gtk_overlay_set_child(GTK_OVERLAY(overlay), items_box);
     state->items_box = items_box;
