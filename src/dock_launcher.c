@@ -216,6 +216,92 @@ gtk_box_remove(GTK_BOX(state->launcher_files_list), child);
 if (state->launcher_files_box)
 gtk_widget_set_visible(state->launcher_files_box, FALSE);
 }
+static void on_grep_files_finished(GObject *source, GAsyncResult *res, gpointer user_data)
+{
+    DockState *state = (DockState *)user_data;
+    g_autofree char *stdout_buf = NULL;
+    g_autoptr(GError) err = NULL;
+
+    if (!g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source), res, &stdout_buf, NULL, &err))
+        return;
+
+    if (!state || !state->launcher_visible || !state->launcher_files_list)
+        return;
+
+    clear_file_results(state);
+    if (!stdout_buf || !*stdout_buf)
+        return;
+
+    g_auto(GStrv) lines = g_strsplit(stdout_buf, "\n", 24);
+    int added = 0;
+
+    for (int i = 0; lines[i] != NULL && added < 6; i++)
+    {
+        const char *line = lines[i];
+        if (*line == '\0')
+            continue;
+
+        /* Format: /path/to/file:line_num:matched_text */
+        const char *c1 = strchr(line, ':');
+        if (!c1)
+            continue;
+        const char *c2 = strchr(c1 + 1, ':');
+        if (!c2)
+            continue;
+
+        g_autofree char *path = g_strndup(line, (gsize)(c1 - line));
+        if (!g_file_test(path, G_FILE_TEST_IS_REGULAR))
+            continue;
+
+        g_autofree char *line_num = g_strndup(c1 + 1, (gsize)(c2 - (c1 + 1)));
+        g_autofree char *snippet = g_strstrip(g_strdup(c2 + 1));
+        g_autofree char *base = g_path_get_basename(path);
+        g_autofree char *title = g_strdup_printf("%s:%s", base, line_num);
+
+        GtkWidget *btn = gtk_button_new();
+        gtk_widget_add_css_class(btn, "launcher-file-btn");
+        gtk_widget_set_cursor_from_name(btn, "pointer");
+
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        GtkWidget *ico = gtk_image_new_from_icon_name("edit-find-symbolic");
+        gtk_image_set_pixel_size(GTK_IMAGE(ico), 18);
+
+        GtkWidget *name_lbl = gtk_label_new(title);
+        gtk_label_set_ellipsize(GTK_LABEL(name_lbl), PANGO_ELLIPSIZE_MIDDLE);
+        gtk_label_set_max_width_chars(GTK_LABEL(name_lbl), 26);
+
+        GtkWidget *snip_lbl = gtk_label_new(snippet);
+        gtk_widget_add_css_class(snip_lbl, "launcher-file-path");
+        gtk_widget_set_hexpand(snip_lbl, TRUE);
+        gtk_widget_set_halign(snip_lbl, GTK_ALIGN_END);
+        gtk_label_set_ellipsize(GTK_LABEL(snip_lbl), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(snip_lbl), 42);
+
+        gtk_box_append(GTK_BOX(row), ico);
+        gtk_box_append(GTK_BOX(row), name_lbl);
+        gtk_box_append(GTK_BOX(row), snip_lbl);
+        gtk_button_set_child(GTK_BUTTON(btn), row);
+
+        LauncherFileData *lfd = g_new0(LauncherFileData, 1);
+        lfd->state = state;
+        lfd->file_path = g_strdup(path);
+
+        GtkGesture *rclick = gtk_gesture_click_new();
+        gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rclick), GDK_BUTTON_SECONDARY);
+        g_signal_connect(rclick, "pressed", G_CALLBACK(on_launcher_file_rclick), lfd);
+        gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(rclick));
+
+        g_signal_connect_data(btn, "clicked", G_CALLBACK(on_launcher_file_clicked),
+                              lfd, free_launcher_file_data, 0);
+
+        gtk_box_append(GTK_BOX(state->launcher_files_list), btn);
+        added++;
+    }
+
+    if (added > 0 && state->launcher_files_box)
+        gtk_widget_set_visible(state->launcher_files_box, TRUE);
+}
+
 static void on_find_files_finished(GObject *source, GAsyncResult *res, gpointer user_data)
 {
 DockState *state = (DockState *)user_data;
@@ -326,6 +412,40 @@ const char *home = g_get_home_dir();
 if (!home)
 return;
 g_autofree char *clean_q = g_strstrip(g_strdup(query));
+
+/* Support "?pattern" or "grep pattern" for fast full-text file content search */
+const char *grep_term = NULL;
+if (clean_q[0] == '?')
+    grep_term = clean_q + 1;
+else if (g_str_has_prefix(clean_q, "grep "))
+    grep_term = clean_q + 5;
+
+if (grep_term)
+{
+    while (*grep_term == ' ')
+        grep_term++;
+    if (strlen(grep_term) < 2)
+    {
+        clear_file_results(state);
+        return;
+    }
+    const char * const g_argv[] = {
+        "grep", "-rnI", "-m", "1",
+        "--exclude-dir=.*",
+        "--exclude-dir=build",
+        "--exclude-dir=node_modules",
+        "--", grep_term, home,
+        NULL
+    };
+    g_autoptr(GError) g_err = NULL;
+    GSubprocess *g_proc = g_subprocess_newv(g_argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, &g_err);
+    if (!g_proc)
+        return;
+    state->launcher_file_cancel = g_cancellable_new();
+    g_subprocess_communicate_utf8_async(g_proc, NULL, state->launcher_file_cancel, on_grep_files_finished, state);
+    g_object_unref(g_proc);
+    return;
+}
 char pfx[3] = {0};
 int pi = 0;
 for (const char *s = clean_q; *s && pi < 2; s++)
@@ -659,7 +779,7 @@ GtkWidget *search = gtk_search_entry_new();
 gtk_widget_add_css_class(search, "launcher-search-entry");
 gtk_widget_set_size_request(search, 640, 42);
 gtk_widget_set_halign(search, GTK_ALIGN_CENTER);
-gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(search), "Search apps, files, or calculate math...");
+gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(search), "Search apps, files, ?grep content, or math...");
 state->launcher_search = search;
 g_signal_connect(search, "search-changed", G_CALLBACK(on_launcher_search_changed), state);
 g_signal_connect(search, "activate", G_CALLBACK(on_launcher_search_activate), state);
