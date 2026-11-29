@@ -39,10 +39,16 @@ typedef struct
     GtkWidget *items_box;
     GtkWidget *launcher_btn;
 
-    /* App Grid Launcher Overlay (2-in-1) */
+    /* App Grid Launcher Overlay (2-in-1 + Math + File Search) */
     GtkWidget *launcher_window;
     GtkWidget *launcher_flowbox;
     GtkWidget *launcher_search;
+    GtkWidget *launcher_math_btn;
+    GtkWidget *launcher_math_label;
+    GtkWidget *launcher_files_box;
+    GtkWidget *launcher_files_list;
+    GCancellable *launcher_file_cancel;
+    char *launcher_math_result;
     gboolean launcher_visible;
 
     /* Persistent Settings (~/.config/blurred_dock/dock.ini) */
@@ -91,6 +97,9 @@ GList *get_toplevels_for_app(DockState *state, const char *app_id);
 void activate_toplevel_window(DockState *state, ToplevelWindow *tw);
 void minimize_toplevel_window(ToplevelWindow *tw);
 void close_toplevel_window(ToplevelWindow *tw);
+
+/* dock_smart.c */
+gboolean launcher_eval_math(const char *query, char *out_buf, size_t out_len);
 
 /* dock_launcher.c */
 void build_launcher_overlay(DockState *state);

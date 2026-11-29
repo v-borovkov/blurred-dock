@@ -363,3 +363,73 @@ button.dock-menu-btn.danger:hover {
     background-color: rgba(255, 82, 82, 0.16);
     color: #ff4d4d;
 }
+
+/* === Smart Launcher: Inline Math Pill & System File Results === */
+button.launcher-math-card {
+    border-radius: 16px;
+    padding: 10px 18px;
+    background-image: linear-gradient(135deg, @accent_tint_strong 0%, rgba(255, 255, 255, 0.12) 100%);
+    border: 1.5px solid @accent_mid;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24), 0 0 12px @accent_glow;
+    color: #f3f5f8;
+}
+
+button.launcher-math-card:hover {
+    transform: translateY(-2px);
+    background-image: linear-gradient(135deg, @accent_tint_strong 0%, rgba(255, 255, 255, 0.22) 100%);
+}
+
+.launcher-math-value {
+    font-size: 18px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.launcher-math-hint {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(243, 245, 248, 0.75);
+}
+
+.launcher-section-title {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    color: rgba(243, 245, 248, 0.65);
+    margin-top: 4px;
+}
+
+button.launcher-file-btn {
+    border-radius: 12px;
+    padding: 6px 12px;
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #f3f5f8;
+}
+
+button.launcher-file-btn:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+    border-color: @accent_mid;
+}
+
+.launcher-file-path {
+    font-size: 11px;
+    color: rgba(243, 245, 248, 0.58);
+}
+
+window.theme-light button.launcher-math-card,
+window.theme-light .launcher-math-value,
+window.theme-light button.launcher-file-btn {
+    color: #181C24;
+}
+
+window.theme-light .launcher-math-hint,
+window.theme-light .launcher-section-title,
+window.theme-light .launcher-file-path {
+    color: rgba(24, 28, 36, 0.65);
+}
+
+window.theme-light button.launcher-file-btn {
+    background-color: rgba(255, 255, 255, 0.72);
+    border-color: rgba(24, 28, 36, 0.14);
+}
