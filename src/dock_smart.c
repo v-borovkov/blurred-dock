@@ -681,3 +681,139 @@ g_ptr_array_add(args, g_strdup(")"));
 g_ptr_array_add(args, NULL);
 return (char **)g_ptr_array_free(args, FALSE);
 }
+
+void launcher_action_free(gpointer data)
+{
+    LauncherAction *act = (LauncherAction *)data;
+    if (!act)
+        return;
+    g_free(act->title);
+    g_free(act->subtitle);
+    g_free(act->icon_name);
+    g_strfreev(act->argv);
+    g_free(act);
+}
+
+static LauncherAction *make_action(const char *title, const char *subtitle, const char *icon_name, const char * const *argv)
+{
+    LauncherAction *act = g_new0(LauncherAction, 1);
+    act->title = g_strdup(title);
+    act->subtitle = g_strdup(subtitle);
+    act->icon_name = g_strdup(icon_name);
+    act->argv = g_strdupv((char **)argv);
+    return act;
+}
+
+/* Maps hardware/troubleshooting/settings queries ("microphone", "micro not working", "display", "blur", etc.) to deep-linked actions */
+GPtrArray *launcher_find_smart_actions(const char *query)
+{
+    if (!query || *query == '\0')
+        return NULL;
+
+    g_autofree char *q = g_utf8_strdown(query, -1);
+    g_strstrip(q);
+    if (strlen(q) < 3)
+        return NULL;
+
+    GPtrArray *list = g_ptr_array_new_with_free_func(launcher_action_free);
+
+    /* Microphone / Audio troubleshooting & settings */
+    if (strstr(q, "micro") != NULL || strstr(q, "mic ") != NULL || strcmp(q, "mic") == 0 ||
+        strstr(q, "audio") != NULL || strstr(q, "sound") != NULL || strstr(q, "volume") != NULL ||
+        strstr(q, "speaker") != NULL || strstr(q, "headphone") != NULL)
+    {
+        if (g_find_program_in_path("pavucontrol"))
+        {
+            const char * const a1[] = {"pavucontrol", "-t", "4", NULL};
+            g_ptr_array_add(list, make_action(
+                "Microphone & Input Devices (Audio Mixer)",
+                "Check input level, port & mute state in PipeWire / PulseAudio",
+                "audio-input-microphone-symbolic", a1));
+        }
+        if (g_find_program_in_path("wpctl"))
+        {
+            const char * const a2[] = {"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "0", NULL};
+            g_ptr_array_add(list, make_action(
+                "Unmute Default Microphone",
+                "Run wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0",
+                "microphone-sensitivity-high-symbolic", a2));
+        }
+        const char * const a3[] = {"blurred_settings", "--page", "panel", NULL};
+        g_ptr_array_add(list, make_action(
+            "Panel & Audio Tray Settings",
+            "Configure top-bar audio controls in Blurred Control Center",
+            "preferences-system-symbolic", a3));
+    }
+
+    /* Display / Resolution / Refresh Rate */
+    if (strstr(q, "display") != NULL || strstr(q, "monitor") != NULL || strstr(q, "resolution") != NULL ||
+        strstr(q, "refresh") != NULL || strstr(q, "screen") != NULL || strstr(q, "scale") != NULL)
+    {
+        const char * const a[] = {"blurred_settings", "--page", "displays", NULL};
+        g_ptr_array_add(list, make_action(
+            "Display & Monitor Settings",
+            "Adjust resolution, refresh rate, scale & layout",
+            "video-display-symbolic", a));
+    }
+
+    /* Wallpaper */
+    if (strstr(q, "wallpaper") != NULL || strstr(q, "background") != NULL)
+    {
+        const char * const a[] = {"blurred_settings", "--page", "wallpaper", NULL};
+        g_ptr_array_add(list, make_action(
+            "Wallpaper Settings",
+            "Change desktop background in Blurred Control Center",
+            "preferences-desktop-wallpaper-symbolic", a));
+    }
+
+    /* Icons & Cursors */
+    if (strstr(q, "icon") != NULL || strstr(q, "cursor") != NULL)
+    {
+        const char * const a[] = {"blurred_settings", "--page", "icons", NULL};
+        g_ptr_array_add(list, make_action(
+            "Cursors & Icon Theme Settings",
+            "Switch system icon and cursor themes",
+            "preferences-desktop-theme-symbolic", a));
+    }
+
+    /* Blur / Glass / Theme / Squircle */
+    if (strstr(q, "blur") != NULL || strstr(q, "glass") != NULL || strstr(q, "opacity") != NULL ||
+        strstr(q, "squircle") != NULL || strstr(q, "shadow") != NULL || strstr(q, "accent") != NULL)
+    {
+        const char * const a1[] = {"blurred_settings", "--page", "blur", NULL};
+        const char * const a2[] = {"blurred_settings", "--page", "appearance", NULL};
+        g_ptr_array_add(list, make_action(
+            "Blur & Wayfire Glass Settings",
+            "Tune Kawase blur iterations & translucency",
+            "preferences-system-symbolic", a1));
+        g_ptr_array_add(list, make_action(
+            "Appearance & Superellipse Geometry",
+            "Customize accent gradient, light/dark mode & corner curvature",
+            "preferences-desktop-appearance-symbolic", a2));
+    }
+
+    /* Dock & Panel */
+    if (strstr(q, "dock") != NULL && strstr(q, "where") == NULL && strstr(q, "installed") == NULL)
+    {
+        const char * const a[] = {"blurred_settings", "--page", "dock", NULL};
+        g_ptr_array_add(list, make_action(
+            "Dock Settings",
+            "Configure dock edge position, icon size & auto-hide",
+            "view-app-grid-symbolic", a));
+    }
+    if (strstr(q, "panel") != NULL || strstr(q, "wifi") != NULL || strstr(q, "network") != NULL || strstr(q, "bluetooth") != NULL)
+    {
+        const char * const a[] = {"blurred_settings", "--page", "panel", NULL};
+        g_ptr_array_add(list, make_action(
+            "Panel & System Tray Settings",
+            "Configure top bar widgets & network/audio applets",
+            "preferences-system-network-symbolic", a));
+    }
+
+    if (list->len == 0)
+    {
+        g_ptr_array_free(list, TRUE);
+        return NULL;
+    }
+    return list;
+}

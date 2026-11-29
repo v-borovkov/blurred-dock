@@ -43,6 +43,7 @@ typedef struct
     GtkWidget *launcher_window;
     GtkWidget *launcher_flowbox;
     GtkWidget *launcher_search;
+    GtkWidget *launcher_actions_box;
     GtkWidget *launcher_math_btn;
     GtkWidget *launcher_math_label;
     GtkWidget *launcher_files_box;
@@ -98,6 +99,14 @@ void activate_toplevel_window(DockState *state, ToplevelWindow *tw);
 void minimize_toplevel_window(ToplevelWindow *tw);
 void close_toplevel_window(ToplevelWindow *tw);
 
+typedef struct
+{
+    char *title;
+    char *subtitle;
+    char *icon_name;
+    char **argv;
+} LauncherAction;
+
 /* dock_smart.c */
 gboolean launcher_eval_math(const char *query, char *out_buf, size_t out_len);
 int launcher_fuzzy_score(const char *query, const char *candidate);
@@ -105,6 +114,8 @@ char *launcher_extract_keywords(const char *query);
 GPtrArray *launcher_find_install_locations(const char *query);
 GPtrArray *launcher_find_recent_files(const char *query);
 char **launcher_build_nl_find_argv(const char *query, const char *home_dir);
+void launcher_action_free(gpointer data);
+GPtrArray *launcher_find_smart_actions(const char *query);
 
 /* dock_launcher.c */
 void build_launcher_overlay(DockState *state);

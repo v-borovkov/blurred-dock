@@ -150,6 +150,86 @@ g_clear_object(&state->launcher_file_cancel);
 state->launcher_visible = FALSE;
 gtk_widget_set_visible(state->launcher_window, FALSE);
 }
+static void free_launcher_action_closure(gpointer data, GClosure *closure)
+{
+    (void)closure;
+    launcher_action_free(data);
+}
+
+static void on_launcher_action_clicked(GtkButton *btn, gpointer user_data)
+{
+    (void)btn;
+    LauncherAction *act = (LauncherAction *)user_data;
+    DockState *state = g_object_get_data(G_OBJECT(btn), "dock-state");
+    if (act && act->argv)
+        g_spawn_async(NULL, act->argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+    if (state)
+        hide_launcher_overlay(state);
+}
+
+static void update_launcher_smart_actions(DockState *state, const char *query)
+{
+    if (!state || !state->launcher_actions_box)
+        return;
+
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(state->launcher_actions_box)) != NULL)
+        gtk_box_remove(GTK_BOX(state->launcher_actions_box), child);
+
+    GPtrArray *acts = launcher_find_smart_actions(query);
+    if (!acts || acts->len == 0)
+    {
+        if (acts) g_ptr_array_free(acts, TRUE);
+        gtk_widget_set_visible(state->launcher_actions_box, FALSE);
+        return;
+    }
+
+    for (guint i = 0; i < acts->len; i++)
+    {
+        LauncherAction *src = g_ptr_array_index(acts, i);
+        LauncherAction *copy = g_new0(LauncherAction, 1);
+        copy->title = g_strdup(src->title);
+        copy->subtitle = g_strdup(src->subtitle);
+        copy->icon_name = g_strdup(src->icon_name);
+        copy->argv = g_strdupv(src->argv);
+
+        GtkWidget *btn = gtk_button_new();
+        gtk_widget_add_css_class(btn, "launcher-math-card");
+        gtk_widget_set_cursor_from_name(btn, "pointer");
+        g_object_set_data(G_OBJECT(btn), "dock-state", state);
+
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+        GtkWidget *ico = gtk_image_new_from_icon_name(copy->icon_name ? copy->icon_name : "preferences-system-symbolic");
+        gtk_image_set_pixel_size(GTK_IMAGE(ico), 22);
+
+        GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_widget_set_hexpand(vbox, TRUE);
+        GtkWidget *t = gtk_label_new(copy->title);
+        gtk_widget_set_halign(t, GTK_ALIGN_START);
+        gtk_widget_add_css_class(t, "launcher-app-label");
+        GtkWidget *s = gtk_label_new(copy->subtitle);
+        gtk_widget_set_halign(s, GTK_ALIGN_START);
+        gtk_widget_add_css_class(s, "launcher-math-hint");
+        gtk_box_append(GTK_BOX(vbox), t);
+        gtk_box_append(GTK_BOX(vbox), s);
+
+        GtkWidget *go = gtk_label_new("Open ->");
+        gtk_widget_add_css_class(go, "launcher-math-hint");
+
+        gtk_box_append(GTK_BOX(row), ico);
+        gtk_box_append(GTK_BOX(row), vbox);
+        gtk_box_append(GTK_BOX(row), go);
+        gtk_button_set_child(GTK_BUTTON(btn), row);
+
+        g_signal_connect_data(btn, "clicked", G_CALLBACK(on_launcher_action_clicked),
+                              copy, free_launcher_action_closure, 0);
+        gtk_box_append(GTK_BOX(state->launcher_actions_box), btn);
+    }
+
+    g_ptr_array_free(acts, TRUE);
+    gtk_widget_set_visible(state->launcher_actions_box, TRUE);
+}
+
 static void on_launcher_math_clicked(GtkButton *btn, gpointer user_data)
 {
 (void)btn;
@@ -738,6 +818,15 @@ static void on_launcher_search_activate(GtkSearchEntry *entry, gpointer user_dat
 {
 (void)entry;
 DockState *state = (DockState *)user_data;
+if (state->launcher_actions_box && gtk_widget_get_visible(state->launcher_actions_box))
+{
+    GtkWidget *first_act = gtk_widget_get_first_child(state->launcher_actions_box);
+    if (first_act && GTK_IS_BUTTON(first_act))
+    {
+        gtk_widget_activate(first_act);
+        return;
+    }
+}
 if (state->launcher_math_result && state->launcher_math_btn)
 {
 gtk_widget_activate(state->launcher_math_btn);
@@ -964,7 +1053,13 @@ G_CALLBACK(on_session_restart_clicked), state));
 gtk_box_append(GTK_BOX(session_row),
 make_session_card_btn("system-shutdown-symbolic", "Power Off", TRUE,
 G_CALLBACK(on_session_poweroff_clicked), state));
+GtkWidget *actions_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+gtk_widget_set_size_request(actions_box, 640, -1);
+gtk_widget_set_halign(actions_box, GTK_ALIGN_CENTER);
+gtk_widget_set_visible(actions_box, FALSE);
+state->launcher_actions_box = actions_box;
 gtk_box_append(GTK_BOX(card), search);
+gtk_box_append(GTK_BOX(card), actions_box);
 gtk_box_append(GTK_BOX(card), math_btn);
 gtk_box_append(GTK_BOX(card), fade_wrap);
 gtk_box_append(GTK_BOX(card), files_box);
