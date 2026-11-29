@@ -43,6 +43,8 @@ typedef struct
     GtkWidget *launcher_window;
     GtkWidget *launcher_flowbox;
     GtkWidget *launcher_search;
+    GtkWidget *launcher_fav_section;
+    GtkWidget *launcher_fav_box;
     GtkWidget *launcher_actions_box;
     GtkWidget *launcher_math_btn;
     GtkWidget *launcher_math_label;
@@ -57,6 +59,7 @@ typedef struct
     gboolean autohide;
     int icon_size;
     GList *pinned_app_ids; /* List of char* (.desktop IDs) */
+    GList *favorite_app_ids; /* List of char* (.desktop IDs) */
 
     /* Auto-hide state */
     gboolean is_hidden;
@@ -88,6 +91,10 @@ gboolean is_app_pinned(DockState *state, const char *app_id);
 void pin_app_to_dock(DockState *state, const char *app_id);
 void unpin_app_from_dock(DockState *state, const char *app_id);
 void swap_pinned_apps(DockState *state, const char *app_id_a, const char *app_id_b);
+gboolean is_app_favorite(DockState *state, const char *app_id);
+void add_app_to_favorites(DockState *state, const char *app_id);
+void remove_app_from_favorites(DockState *state, const char *app_id);
+void swap_favorite_apps(DockState *state, const char *app_id_a, const char *app_id_b);
 GDesktopAppInfo *resolve_desktop_app_info(const char *app_id_or_wmclass);
 void launch_app_new_instance(const char *app_id);
 

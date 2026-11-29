@@ -433,3 +433,42 @@ window.theme-light button.launcher-file-btn {
     background-color: rgba(255, 255, 255, 0.72);
     border-color: rgba(24, 28, 36, 0.14);
 }
+
+/* === Launcher Favorites Shelf & Thin Separator === */
+.launcher-favorites-shelf {
+    border-radius: 18px;
+    padding: 6px 10px;
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px dashed rgba(255, 255, 255, 0.14);
+}
+
+.launcher-favorites-shelf.drop-hover {
+    border-color: @accent_mid;
+    background-color: @accent_tint_soft;
+}
+
+.launcher-favorites-empty {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(243, 245, 248, 0.55);
+    padding: 8px 12px;
+}
+
+separator.launcher-favorites-sep {
+    min-height: 1px;
+    background-color: rgba(255, 255, 255, 0.16);
+    margin: 2px 12px 4px 12px;
+}
+
+window.theme-light .launcher-favorites-shelf {
+    background-color: rgba(24, 28, 36, 0.04);
+    border-color: rgba(24, 28, 36, 0.14);
+}
+
+window.theme-light .launcher-favorites-empty {
+    color: rgba(24, 28, 36, 0.55);
+}
+
+window.theme-light separator.launcher-favorites-sep {
+    background-color: rgba(24, 28, 36, 0.14);
+}

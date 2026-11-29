@@ -33,6 +33,19 @@ void save_dock_settings(DockState *state)
         g_free(arr);
     }
 
+    guint fav_count = g_list_length(state->favorite_app_ids);
+    if (fav_count > 0)
+    {
+        const char **farr = g_new0(const char *, fav_count + 1);
+        guint fidx = 0;
+        for (GList *l = state->favorite_app_ids; l != NULL; l = l->next)
+        {
+            farr[fidx++] = (const char *)l->data;
+        }
+        g_key_file_set_string_list(kf, "Launcher", "favorite_apps", farr, fav_count);
+        g_free(farr);
+    }
+
     char *path = get_dock_config_path();
     g_key_file_save_to_file(kf, path, NULL);
     g_free(path);
@@ -45,6 +58,11 @@ void load_dock_settings(DockState *state)
     {
         g_list_free_full(state->pinned_app_ids, g_free);
         state->pinned_app_ids = NULL;
+    }
+    if (state->favorite_app_ids)
+    {
+        g_list_free_full(state->favorite_app_ids, g_free);
+        state->favorite_app_ids = NULL;
     }
     state->edge = DOCK_EDGE_BOTTOM;
     state->autohide = FALSE;
@@ -82,6 +100,20 @@ void load_dock_settings(DockState *state)
                 }
             }
             g_strfreev(pins);
+        }
+
+        gsize flen = 0;
+        char **favs = g_key_file_get_string_list(kf, "Launcher", "favorite_apps", &flen, NULL);
+        if (favs)
+        {
+            for (gsize i = 0; i < flen; i++)
+            {
+                if (favs[i] && *favs[i] != '\0' && !is_app_favorite(state, favs[i]))
+                {
+                    state->favorite_app_ids = g_list_append(state->favorite_app_ids, g_strdup(favs[i]));
+                }
+            }
+            g_strfreev(favs);
         }
     }
     else
@@ -357,4 +389,70 @@ void launch_app_new_instance(const char *app_id)
 
     const char *argv[] = {app_id, NULL};
     g_spawn_async(NULL, (char **)argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+}
+gboolean is_app_favorite(DockState *state, const char *app_id)
+{
+    if (!state || !app_id)
+        return FALSE;
+    for (GList *l = state->favorite_app_ids; l != NULL; l = l->next)
+    {
+        if (app_id_matches((const char *)l->data, app_id))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+void add_app_to_favorites(DockState *state, const char *app_id)
+{
+    if (!state || !app_id || is_app_favorite(state, app_id))
+        return;
+
+    GDesktopAppInfo *dai = resolve_desktop_app_info(app_id);
+    const char *canonical = dai ? g_app_info_get_id(G_APP_INFO(dai)) : app_id;
+
+    state->favorite_app_ids = g_list_append(state->favorite_app_ids, g_strdup(canonical));
+    if (dai)
+        g_object_unref(dai);
+
+    save_dock_settings(state);
+}
+
+void remove_app_from_favorites(DockState *state, const char *app_id)
+{
+    if (!state || !app_id)
+        return;
+    for (GList *l = state->favorite_app_ids; l != NULL; l = l->next)
+    {
+        if (app_id_matches((const char *)l->data, app_id))
+        {
+            g_free(l->data);
+            state->favorite_app_ids = g_list_delete_link(state->favorite_app_ids, l);
+            save_dock_settings(state);
+            return;
+        }
+    }
+}
+
+void swap_favorite_apps(DockState *state, const char *app_id_a, const char *app_id_b)
+{
+    if (!state || !app_id_a || !app_id_b || app_id_matches(app_id_a, app_id_b))
+        return;
+
+    GList *node_a = NULL;
+    GList *node_b = NULL;
+    for (GList *l = state->favorite_app_ids; l != NULL; l = l->next)
+    {
+        if (app_id_matches((const char *)l->data, app_id_a))
+            node_a = l;
+        if (app_id_matches((const char *)l->data, app_id_b))
+            node_b = l;
+    }
+
+    if (node_a && node_b && node_a != node_b)
+    {
+        gpointer tmp = node_a->data;
+        node_a->data = node_b->data;
+        node_b->data = tmp;
+        save_dock_settings(state);
+    }
 }
