@@ -230,14 +230,44 @@ if (!stdout_buf || !*stdout_buf)
 return;
 const char *home = g_get_home_dir();
 size_t home_len = home ? strlen(home) : 0;
-g_auto(GStrv) lines = g_strsplit(stdout_buf, "\n", 10);
-int added = 0;
-for (int i = 0; lines[i] != NULL && added < 6; i++)
+const char *cur_q = state->launcher_search ? gtk_editable_get_text(GTK_EDITABLE(state->launcher_search)) : "";
+g_auto(GStrv) lines = g_strsplit(stdout_buf, "\n", 400);
+
+typedef struct { const char *path; int score; } ScoredFile;
+GArray *f_arr = g_array_new(FALSE, FALSE, sizeof(ScoredFile));
+for (int i = 0; lines[i] != NULL; i++)
 {
-const char *path = lines[i];
-if (*path == '\0' || !g_file_test(path, G_FILE_TEST_EXISTS))
-continue;
-g_autofree char *base = g_path_get_basename(path);
+    const char *p = lines[i];
+    if (*p == '\0')
+        continue;
+    g_autofree char *b = g_path_get_basename(p);
+    int sc = launcher_fuzzy_score(cur_q, b);
+    if (sc > 0)
+    {
+        ScoredFile sf = {p, sc};
+        g_array_append_val(f_arr, sf);
+    }
+}
+for (guint a = 0; a < f_arr->len; a++)
+{
+    for (guint b = a + 1; b < f_arr->len; b++)
+    {
+        if (g_array_index(f_arr, ScoredFile, b).score > g_array_index(f_arr, ScoredFile, a).score)
+        {
+            ScoredFile tmp = g_array_index(f_arr, ScoredFile, a);
+            g_array_index(f_arr, ScoredFile, a) = g_array_index(f_arr, ScoredFile, b);
+            g_array_index(f_arr, ScoredFile, b) = tmp;
+        }
+    }
+}
+
+int added = 0;
+for (guint i = 0; i < f_arr->len && added < 6; i++)
+{
+    const char *path = g_array_index(f_arr, ScoredFile, i).path;
+    if (!g_file_test(path, G_FILE_TEST_EXISTS))
+        continue;
+    g_autofree char *base = g_path_get_basename(path);
 g_autofree char *dir = g_path_get_dirname(path);
 g_autofree char *disp_dir = NULL;
 if (home && home_len > 0 && g_str_has_prefix(dir, home))
@@ -276,6 +306,7 @@ lfd, free_launcher_file_data, 0);
 gtk_box_append(GTK_BOX(state->launcher_files_list), btn);
 added++;
 }
+g_array_free(f_arr, TRUE);
 if (added > 0 && state->launcher_files_box)
 gtk_widget_set_visible(state->launcher_files_box, TRUE);
 }
@@ -294,10 +325,18 @@ return;
 const char *home = g_get_home_dir();
 if (!home)
 return;
-g_autofree char *pattern = g_strdup_printf("*%s*", query);
+g_autofree char *clean_q = g_strstrip(g_strdup(query));
+char pfx[3] = {0};
+int pi = 0;
+for (const char *s = clean_q; *s && pi < 2; s++)
+{
+    if (g_ascii_isalnum(*s))
+        pfx[pi++] = *s;
+}
+g_autofree char *pattern = (pi > 0) ? g_strdup_printf("*%s*", pfx) : g_strdup("*");
 const char * const argv[] = {
 "find", home,
-"-maxdepth", "5",
+"-maxdepth", "4",
 "-not", "-path", "*/.*",
 "-iname", pattern,
 NULL

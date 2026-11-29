@@ -266,53 +266,94 @@ int launcher_fuzzy_score(const char *query, const char *candidate)
     if (!candidate || *candidate == '\0')
         return 0;
 
-    g_autofree char *q = g_utf8_strdown(query, -1);
-    g_autofree char *c = g_utf8_strdown(candidate, -1);
+    g_autofree char *q_raw = g_utf8_strdown(query, -1);
+    g_autofree char *c_raw = g_utf8_strdown(candidate, -1);
+
+    /* Normalize '-', '_', '.' to spaces so "blurred dock" == "blurred-dock" */
+    g_autofree char *q = g_strdelimit(g_strdup(q_raw), "-_.", ' ');
+    g_autofree char *c = g_strdelimit(g_strdup(c_raw), "-_.", ' ');
+    g_strstrip(q);
+    g_strstrip(c);
+    if (*q == '\0')
+        return 1;
 
     /* 1. Exact or prefix match */
     if (strcmp(q, c) == 0)
         return 1000;
     if (g_str_has_prefix(c, q))
-        return 850;
+        return 880;
 
     /* 2. Substring match */
     const char *sub = strstr(c, q);
     if (sub)
-        return (sub == c || *(sub - 1) == ' ') ? 780 : 700;
+        return (sub == c || *(sub - 1) == ' ') ? 800 : 720;
 
-    /* 3. Lazy ordered subsequence match (e.g. "blfl" -> "blurred files", "vsc" -> "visual studio code") */
+    /* 3. Lazy ordered subsequence match (e.g. "blfl" -> "blurred files") */
     const char *qp = q;
     const char *cp = c;
     int word_hits = 0;
     while (*qp && *cp)
     {
+        if (*qp == ' ')
+        {
+            qp++;
+            continue;
+        }
         if (*qp == *cp)
         {
-            if (cp == c || *(cp - 1) == ' ' || *(cp - 1) == '-')
+            if (cp == c || *(cp - 1) == ' ')
                 word_hits++;
             qp++;
         }
         cp++;
     }
     if (*qp == '\0')
-        return 520 + word_hits * 35;
+        return 560 + word_hits * 35;
 
-    /* 4. Typo tolerance against full string or individual words */
-    int qlen = (int)strlen(q);
-    if (qlen >= 3)
+    /* 4. Multi-token typo tolerance: every word in query ("blured", "dock") must fuzzy-match a word in candidate */
+    g_auto(GStrv) q_words = g_strsplit(q, " ", 8);
+    g_auto(GStrv) c_words = g_strsplit(c, " ", 16);
+    int total_score = 0;
+    int q_count = 0;
+
+    for (int qi = 0; q_words[qi] != NULL; qi++)
     {
-        int max_typos = (qlen >= 6) ? 2 : 1;
-        g_auto(GStrv) words = g_strsplit_set(c, " -_./", 12);
-        for (int i = 0; words[i] != NULL; i++)
+        const char *qw = q_words[qi];
+        int qlen = (int)strlen(qw);
+        if (qlen == 0)
+            continue;
+        q_count++;
+
+        int best_word_score = 0;
+        int max_typos = (qlen >= 6) ? 2 : ((qlen >= 3) ? 1 : 0);
+
+        for (int ci = 0; c_words[ci] != NULL; ci++)
         {
-            int wlen = (int)strlen(words[i]);
-            if (wlen < 2)
+            const char *cw = c_words[ci];
+            int wlen = (int)strlen(cw);
+            if (wlen == 0)
                 continue;
-            int dist = levenshtein_bounded(q, qlen, words[i], wlen);
-            if (dist <= max_typos)
-                return 460 - dist * 80;
+
+            if (strcmp(qw, cw) == 0)
+            {
+                best_word_score = MAX(best_word_score, 320);
+            }
+            else if (g_str_has_prefix(cw, qw))
+            {
+                best_word_score = MAX(best_word_score, 260);
+            }
+            else if (max_typos > 0)
+            {
+                int dist = levenshtein_bounded(qw, qlen, cw, wlen);
+                if (dist <= max_typos)
+                    best_word_score = MAX(best_word_score, 220 - dist * 55);
+            }
         }
+
+        if (best_word_score == 0)
+            return 0;
+        total_score += best_word_score;
     }
 
-    return 0;
+    return (q_count > 0) ? (300 + total_score / q_count) : 0;
 }
