@@ -465,6 +465,7 @@ static void test_smart_launcher_combinations(void)
 const char *action_queries[] = {
 "install a package htop",
 "remove package htop",
+        "remove calender",
 "update system",
 "micro not working",
 "microphone settings",

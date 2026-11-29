@@ -727,6 +727,64 @@ static char *build_pkg_command(const char *op, const char *pkg_or_null)
     return NULL;
 }
 
+static char *resolve_owning_package_for_app_query(const char *raw_target)
+{
+    if (!raw_target || *raw_target == '\0')
+        return NULL;
+
+    GList *apps = g_app_info_get_all();
+    GAppInfo *best_ai = NULL;
+    int best_score = 0;
+
+    for (GList *l = apps; l != NULL; l = l->next)
+    {
+        GAppInfo *ai = G_APP_INFO(l->data);
+        const char *name = g_app_info_get_display_name(ai);
+        int sc = name ? launcher_fuzzy_score(raw_target, name) : 0;
+        if (sc > best_score)
+        {
+            best_score = sc;
+            best_ai = ai;
+        }
+    }
+
+    char *resolved_pkg = NULL;
+    if (best_ai && best_score >= 450)
+    {
+        const char *exe = g_app_info_get_executable(best_ai);
+        g_autofree char *bin_path = exe ? g_find_program_in_path(exe) : NULL;
+        if (bin_path)
+        {
+            g_autofree char *out = NULL;
+            if (g_find_program_in_path("rpm"))
+            {
+                const char * const argv[] = {"rpm", "-qf", "--qf", "%{NAME}", bin_path, NULL};
+                if (g_spawn_sync(NULL, (char **)argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
+                                 NULL, NULL, &out, NULL, NULL, NULL) && out && *out && !strstr(out, "not owned"))
+                {
+                    resolved_pkg = g_strstrip(g_steal_pointer(&out));
+                }
+            }
+            else if (g_find_program_in_path("dpkg"))
+            {
+                const char * const argv[] = {"dpkg", "-S", bin_path, NULL};
+                if (g_spawn_sync(NULL, (char **)argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
+                                 NULL, NULL, &out, NULL, NULL, NULL) && out)
+                {
+                    char *colon = strchr(out, ':');
+                    if (colon) *colon = '\0';
+                    resolved_pkg = g_strstrip(g_steal_pointer(&out));
+                }
+            }
+            if (!resolved_pkg && exe)
+                resolved_pkg = g_path_get_basename(exe);
+        }
+    }
+
+    g_list_free_full(apps, g_object_unref);
+    return resolved_pkg;
+}
+
 static char *extract_package_target(const char *q_low, gboolean *out_is_remove)
 {
     if (out_is_remove) *out_is_remove = FALSE;
@@ -738,10 +796,15 @@ static char *extract_package_target(const char *q_low, gboolean *out_is_remove)
         if (out_is_remove) *out_is_remove = TRUE;
         p += 10;
     }
-    else if ((p = strstr(q_low, "remove package ")) != NULL)
+    else if ((p = strstr(q_low, "remove ")) != NULL)
     {
         if (out_is_remove) *out_is_remove = TRUE;
-        p += 15;
+        p += 7;
+    }
+    else if ((p = strstr(q_low, "delete ")) != NULL)
+    {
+        if (out_is_remove) *out_is_remove = TRUE;
+        p += 7;
     }
     else
         return NULL;
@@ -750,14 +813,26 @@ static char *extract_package_target(const char *q_low, gboolean *out_is_remove)
     if (g_str_has_prefix(p, "a package ")) p += 10;
     else if (g_str_has_prefix(p, "the package ")) p += 12;
     else if (g_str_has_prefix(p, "package ")) p += 8;
+    else if (g_str_has_prefix(p, "the app ")) p += 8;
+    else if (g_str_has_prefix(p, "app ")) p += 4;
     while (*p == ' ') p++;
 
-    GString *pkg = g_string_new("");
-    while (*p && (g_ascii_isalnum(*p) || *p == '-' || *p == '_' || *p == '.' || *p == '+'))
+    g_autofree char *raw = g_strstrip(g_strdup(p));
+    if (*raw == '\0')
+        return NULL;
+
+    /* For uninstall/remove, first resolve fuzzy app names ("calender" -> "Calendar" -> "gnome-calendar") */
+    if (out_is_remove && *out_is_remove)
     {
-        g_string_append_c(pkg, *p);
-        p++;
+        char *owned = resolve_owning_package_for_app_query(raw);
+        if (owned)
+            return owned;
     }
+
+    GString *pkg = g_string_new("");
+    for (const char *s = raw; *s && (g_ascii_isalnum(*s) || *s == '-' || *s == '_' || *s == '.' || *s == '+'); s++)
+        g_string_append_c(pkg, *s);
+
     if (pkg->len == 0)
     {
         g_string_free(pkg, TRUE);
