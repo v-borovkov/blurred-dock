@@ -366,12 +366,6 @@ static gint compare_scored_apps(gconstpointer a, gconstpointer b)
     return g_utf8_collate(na ? na : "", nb ? nb : "");
 }
 
-static gint compare_app_infos(gconstpointer a, gconstpointer b)
-{
-const char *na = g_app_info_get_display_name(G_APP_INFO(a));
-const char *nb = g_app_info_get_display_name(G_APP_INFO(b));
-return g_utf8_collate(na ? na : "", nb ? nb : "");
-}
 static void populate_launcher_grid(DockState *state, const char *filter_query)
 {
 GtkWidget *child;
