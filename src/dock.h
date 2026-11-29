@@ -130,6 +130,9 @@ void build_launcher_overlay(DockState *state);
 void toggle_launcher_overlay(DockState *state);
 void hide_launcher_overlay(DockState *state);
 
+/* dock_preview.c */
+GdkPixbuf *capture_wayfire_window_thumbnail(const char *app_id, const char *title, int win_idx, int target_w, int target_h);
+
 /* dock_ui.c */
 void start_app_launch_bounce(DockState *state, const char *app_id);
 gboolean is_app_launching(DockState *state, const char *app_id);

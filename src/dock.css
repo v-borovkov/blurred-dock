@@ -472,3 +472,79 @@ window.theme-light .launcher-favorites-empty {
 window.theme-light separator.launcher-favorites-sep {
     background-color: rgba(24, 28, 36, 0.14);
 }
+
+/* === Hover Window Thumbnail Preview Popovers === */
+popover.dock-preview-popover > contents {
+    background-color: rgba(24, 28, 38, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 20px;
+    padding: 10px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), 0 0 14px @accent_glow;
+}
+
+window.theme-light popover.dock-preview-popover > contents {
+    background-color: rgba(246, 248, 253, 0.96);
+    border-color: rgba(24, 28, 36, 0.14);
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+}
+
+.dock-preview-card {
+    border-radius: 14px;
+    padding: 8px;
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    transition: transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.0),
+                border-color 140ms ease,
+                background-color 140ms ease;
+}
+
+.dock-preview-card:hover {
+    transform: translateY(-2px);
+    background-color: rgba(255, 255, 255, 0.13);
+    border-color: @accent_mid;
+}
+
+.dock-preview-card.active-win {
+    border-color: @accent_mid;
+    box-shadow: 0 0 10px @accent_tint_strong;
+}
+
+window.theme-light .dock-preview-card {
+    background-color: rgba(24, 28, 36, 0.04);
+    border-color: rgba(24, 28, 36, 0.12);
+}
+
+window.theme-light .dock-preview-card:hover {
+    background-color: rgba(24, 28, 36, 0.09);
+    border-color: @accent_mid;
+}
+
+.dock-preview-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: #f3f5f8;
+}
+
+window.theme-light .dock-preview-title {
+    color: #181C24;
+}
+
+button.dock-preview-close {
+    min-width: 20px;
+    min-height: 20px;
+    padding: 0;
+    border-radius: 99px;
+    border: none;
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #f3f5f8;
+}
+
+button.dock-preview-close:hover {
+    background-color: #ff5f56;
+    color: #ffffff;
+}
+
+window.theme-light button.dock-preview-close {
+    background-color: rgba(24, 28, 36, 0.10);
+    color: #181C24;
+}
