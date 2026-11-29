@@ -723,6 +723,7 @@ while ((child = gtk_widget_get_first_child(state->launcher_flowbox)) != NULL)
 {
 gtk_flow_box_remove(GTK_FLOW_BOX(state->launcher_flowbox), child);
 }
+update_launcher_smart_actions(state, filter_query);
 /* 1. Check inline math evaluation */
 char math_buf[64];
 gboolean is_math = launcher_eval_math(filter_query, math_buf, sizeof(math_buf));
