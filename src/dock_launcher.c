@@ -350,6 +350,22 @@ gtk_box_append(GTK_BOX(box), pin_btn);
 gtk_popover_set_child(GTK_POPOVER(popover), box);
 gtk_popover_popup(GTK_POPOVER(popover));
 }
+typedef struct {
+    GAppInfo *ai;
+    int score;
+} ScoredApp;
+
+static gint compare_scored_apps(gconstpointer a, gconstpointer b)
+{
+    const ScoredApp *sa = (const ScoredApp *)a;
+    const ScoredApp *sb = (const ScoredApp *)b;
+    if (sa->score != sb->score)
+        return (sb->score - sa->score);
+    const char *na = g_app_info_get_display_name(sa->ai);
+    const char *nb = g_app_info_get_display_name(sb->ai);
+    return g_utf8_collate(na ? na : "", nb ? nb : "");
+}
+
 static gint compare_app_infos(gconstpointer a, gconstpointer b)
 {
 const char *na = g_app_info_get_display_name(G_APP_INFO(a));
@@ -378,10 +394,10 @@ gtk_label_set_text(GTK_LABEL(state->launcher_math_label), mlbl);
 g_free(mlbl);
 }
 }
-/* 2. Filter installed applications */
-char *q_lower = (filter_query && *filter_query != '\0') ? g_utf8_strdown(filter_query, -1) : NULL;
+/* 2. Filter & relevance-rank installed applications (lazy subsequence + typo-tolerant) */
+gboolean has_query = (filter_query && *filter_query != '\0');
 GList *apps = g_app_info_get_all();
-apps = g_list_sort(apps, compare_app_infos);
+GArray *scored = g_array_new(FALSE, FALSE, sizeof(ScoredApp));
 for (GList *l = apps; l != NULL; l = l->next)
 {
 GAppInfo *ai = G_APP_INFO(l->data);
@@ -391,18 +407,25 @@ const char *name = g_app_info_get_display_name(ai);
 const char *id = g_app_info_get_id(ai);
 if (!name || !id)
 continue;
-if (q_lower)
+int score = 1;
+if (has_query)
 {
-char *n_lower = g_utf8_strdown(name, -1);
+int s_name = launcher_fuzzy_score(filter_query, name);
 const char *desc = g_app_info_get_description(ai);
-char *d_lower = desc ? g_utf8_strdown(desc, -1) : NULL;
-gboolean match = (strstr(n_lower, q_lower) != NULL) ||
-(d_lower && strstr(d_lower, q_lower) != NULL);
-g_free(n_lower);
-g_free(d_lower);
-if (!match)
+int s_desc = desc ? (launcher_fuzzy_score(filter_query, desc) / 2) : 0;
+score = MAX(s_name, s_desc);
+if (score <= 0)
 continue;
 }
+ScoredApp sa = {ai, score};
+g_array_append_val(scored, sa);
+}
+g_array_sort(scored, compare_scored_apps);
+for (guint idx = 0; idx < scored->len; idx++)
+{
+GAppInfo *ai = g_array_index(scored, ScoredApp, idx).ai;
+const char *name = g_app_info_get_display_name(ai);
+const char *id = g_app_info_get_id(ai);
 GtkWidget *btn = gtk_button_new();
 gtk_widget_add_css_class(btn, "launcher-app-btn");
 gtk_widget_set_size_request(btn, 118, 108);
@@ -433,7 +456,7 @@ g_signal_connect_data(btn, "clicked", G_CALLBACK(on_launcher_app_clicked),
 lid, free_launcher_item_data, 0);
 gtk_flow_box_append(GTK_FLOW_BOX(state->launcher_flowbox), btn);
 }
-g_free(q_lower);
+g_array_free(scored, TRUE);
 g_list_free_full(apps, g_object_unref);
 reset_launcher_scroll_to_top(state);
 /* 3. Kick off asynchronous system file search when not pure math */

@@ -229,3 +229,90 @@ gboolean launcher_eval_math(const char *query, char *out_buf, size_t out_len)
         g_snprintf(out_buf, out_len, "%.10g", val);
     return TRUE;
 }
+
+static int levenshtein_bounded(const char *s1, int len1, const char *s2, int len2)
+{
+    if (abs(len1 - len2) > 3)
+        return 99;
+    if (len1 > 32) len1 = 32;
+    if (len2 > 32) len2 = 32;
+
+    int prev[33], curr[33];
+    for (int j = 0; j <= len2; j++)
+        prev[j] = j;
+
+    for (int i = 1; i <= len1; i++)
+    {
+        curr[0] = i;
+        for (int j = 1; j <= len2; j++)
+        {
+            int cost = (g_ascii_tolower(s1[i - 1]) == g_ascii_tolower(s2[j - 1])) ? 0 : 1;
+            int del = prev[j] + 1;
+            int ins = curr[j - 1] + 1;
+            int sub = prev[j - 1] + cost;
+            int m = (del < ins) ? del : ins;
+            curr[j] = (sub < m) ? sub : m;
+        }
+        memcpy(prev, curr, sizeof(int) * (size_t)(len2 + 1));
+    }
+    return prev[len2];
+}
+
+/* Returns > 0 if query fuzzy/typo-matches candidate (higher = better match), 0 = no match */
+int launcher_fuzzy_score(const char *query, const char *candidate)
+{
+    if (!query || *query == '\0')
+        return 1;
+    if (!candidate || *candidate == '\0')
+        return 0;
+
+    g_autofree char *q = g_utf8_strdown(query, -1);
+    g_autofree char *c = g_utf8_strdown(candidate, -1);
+
+    /* 1. Exact or prefix match */
+    if (strcmp(q, c) == 0)
+        return 1000;
+    if (g_str_has_prefix(c, q))
+        return 850;
+
+    /* 2. Substring match */
+    const char *sub = strstr(c, q);
+    if (sub)
+        return (sub == c || *(sub - 1) == ' ') ? 780 : 700;
+
+    /* 3. Lazy ordered subsequence match (e.g. "blfl" -> "blurred files", "vsc" -> "visual studio code") */
+    const char *qp = q;
+    const char *cp = c;
+    int word_hits = 0;
+    while (*qp && *cp)
+    {
+        if (*qp == *cp)
+        {
+            if (cp == c || *(cp - 1) == ' ' || *(cp - 1) == '-')
+                word_hits++;
+            qp++;
+        }
+        cp++;
+    }
+    if (*qp == '\0')
+        return 520 + word_hits * 35;
+
+    /* 4. Typo tolerance against full string or individual words */
+    int qlen = (int)strlen(q);
+    if (qlen >= 3)
+    {
+        int max_typos = (qlen >= 6) ? 2 : 1;
+        g_auto(GStrv) words = g_strsplit_set(c, " -_./", 12);
+        for (int i = 0; words[i] != NULL; i++)
+        {
+            int wlen = (int)strlen(words[i]);
+            if (wlen < 2)
+                continue;
+            int dist = levenshtein_bounded(q, qlen, words[i], wlen);
+            if (dist <= max_typos)
+                return 460 - dist * 80;
+        }
+    }
+
+    return 0;
+}
