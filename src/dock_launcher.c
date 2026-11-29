@@ -408,6 +408,60 @@ g_array_free(f_arr, TRUE);
 if (added > 0 && state->launcher_files_box)
 gtk_widget_set_visible(state->launcher_files_box, TRUE);
 }
+static void append_launcher_file_row(DockState *state, const char *path, const char *custom_subtitle)
+{
+    const char *home = g_get_home_dir();
+    size_t home_len = home ? strlen(home) : 0;
+    g_autofree char *base = g_path_get_basename(path);
+    g_autofree char *dir = g_path_get_dirname(path);
+    g_autofree char *disp_dir = NULL;
+    if (custom_subtitle)
+        disp_dir = g_strdup(custom_subtitle);
+    else if (home && home_len > 0 && g_str_has_prefix(dir, home))
+        disp_dir = g_strdup_printf("~%s", dir + home_len);
+    else
+        disp_dir = g_strdup(dir);
+
+    GtkWidget *btn = gtk_button_new();
+    gtk_widget_add_css_class(btn, "launcher-file-btn");
+    gtk_widget_set_cursor_from_name(btn, "pointer");
+
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gboolean is_dir = g_file_test(path, G_FILE_TEST_IS_DIR);
+    GtkWidget *ico = gtk_image_new_from_icon_name(is_dir ? "folder-symbolic" : "text-x-generic-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(ico), 18);
+
+    GtkWidget *name_lbl = gtk_label_new(base);
+    gtk_label_set_ellipsize(GTK_LABEL(name_lbl), PANGO_ELLIPSIZE_MIDDLE);
+    gtk_label_set_max_width_chars(GTK_LABEL(name_lbl), 28);
+
+    GtkWidget *path_lbl = gtk_label_new(disp_dir);
+    gtk_widget_add_css_class(path_lbl, "launcher-file-path");
+    gtk_widget_set_hexpand(path_lbl, TRUE);
+    gtk_widget_set_halign(path_lbl, GTK_ALIGN_END);
+    gtk_label_set_ellipsize(GTK_LABEL(path_lbl), PANGO_ELLIPSIZE_START);
+    gtk_label_set_max_width_chars(GTK_LABEL(path_lbl), 38);
+
+    gtk_box_append(GTK_BOX(row), ico);
+    gtk_box_append(GTK_BOX(row), name_lbl);
+    gtk_box_append(GTK_BOX(row), path_lbl);
+    gtk_button_set_child(GTK_BUTTON(btn), row);
+
+    LauncherFileData *lfd = g_new0(LauncherFileData, 1);
+    lfd->state = state;
+    lfd->file_path = g_strdup(path);
+
+    GtkGesture *rclick = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rclick), GDK_BUTTON_SECONDARY);
+    g_signal_connect(rclick, "pressed", G_CALLBACK(on_launcher_file_rclick), lfd);
+    gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(rclick));
+
+    g_signal_connect_data(btn, "clicked", G_CALLBACK(on_launcher_file_clicked),
+                          lfd, free_launcher_file_data, 0);
+
+    gtk_box_append(GTK_BOX(state->launcher_files_list), btn);
+}
+
 static void start_async_file_search(DockState *state, const char *query)
 {
 if (state->launcher_file_cancel)
@@ -458,7 +512,34 @@ if (grep_term)
     g_object_unref(g_proc);
     return;
 }
-/* Natural-language file intent ("find me a screenshot from yesterday", "pdfs today", etc.) */
+/* 1. "Where is <app> installed?" -> show executable & .desktop install paths immediately */
+g_autoptr(GPtrArray) inst_paths = launcher_find_install_locations(clean_q);
+if (inst_paths && inst_paths->len > 0)
+{
+    clear_file_results(state);
+    for (guint i = 0; i < inst_paths->len && i < 6; i++)
+    {
+        const char *ip = g_ptr_array_index(inst_paths, i);
+        append_launcher_file_row(state, ip, ip);
+    }
+    if (state->launcher_files_box)
+        gtk_widget_set_visible(state->launcher_files_box, TRUE);
+    return;
+}
+
+/* 2. "Open last libre office file" / "recent pdf" -> GtkRecentManager history */
+g_autoptr(GPtrArray) rec_paths = launcher_find_recent_files(clean_q);
+if (rec_paths && rec_paths->len > 0)
+{
+    clear_file_results(state);
+    for (guint i = 0; i < rec_paths->len && i < 6; i++)
+        append_launcher_file_row(state, g_ptr_array_index(rec_paths, i), NULL);
+    if (state->launcher_files_box)
+        gtk_widget_set_visible(state->launcher_files_box, TRUE);
+    return;
+}
+
+/* 3. Natural-language file intent ("find me a screenshot from yesterday", "pdfs today", etc.) */
 g_auto(GStrv) nl_argv = launcher_build_nl_find_argv(clean_q, home);
 if (nl_argv)
 {
@@ -475,9 +556,10 @@ if (nl_argv)
     return;
 }
 
+g_autofree char *kw_q = launcher_extract_keywords(clean_q);
 char pfx[3] = {0};
 int pi = 0;
-for (const char *s = clean_q; *s && pi < 2; s++)
+for (const char *s = kw_q; *s && pi < 2; s++)
 {
     if (g_ascii_isalnum(*s))
         pfx[pi++] = *s;

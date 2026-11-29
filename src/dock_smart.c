@@ -258,7 +258,49 @@ static int levenshtein_bounded(const char *s1, int len1, const char *s2, int len
     return prev[len2];
 }
 
-/* Returns > 0 if query fuzzy/typo-matches candidate (higher = better match), 0 = no match */
+static gboolean is_stop_word(const char *w)
+{
+    static const char * const stops[] = {
+        "where", "is", "are", "installed", "located", "path", "of", "to", "the",
+        "a", "an", "my", "me", "find", "show", "open", "launch", "start",
+        "last", "latest", "recent", "file", "files", "folder", "from", "with", NULL
+    };
+    for (int i = 0; stops[i] != NULL; i++)
+    {
+        if (strcmp(w, stops[i]) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* Extracts core keywords from conversational sentences (e.g. "where is blurred calculator installed?" -> "blurred calculator") */
+char *launcher_extract_keywords(const char *query)
+{
+    if (!query || *query == '\0')
+        return g_strdup("");
+
+    g_autofree char *low = g_utf8_strdown(query, -1);
+    g_strdelimit(low, "-_.,?!:;\"'()", ' ');
+    g_auto(GStrv) words = g_strsplit(low, " ", 24);
+    GString *out = g_string_new("");
+
+    for (int i = 0; words[i] != NULL; i++)
+    {
+        if (*words[i] == '\0' || is_stop_word(words[i]))
+            continue;
+        if (out->len > 0)
+            g_string_append_c(out, ' ');
+        g_string_append(out, words[i]);
+    }
+    if (out->len == 0)
+    {
+        g_string_free(out, TRUE);
+        g_autofree char *fallback = g_strstrip(g_strdup(low));
+        return g_strdup(fallback);
+    }
+    return g_string_free(out, FALSE);
+}
+
 int launcher_fuzzy_score(const char *query, const char *candidate)
 {
     if (!query || *query == '\0')
@@ -266,52 +308,45 @@ int launcher_fuzzy_score(const char *query, const char *candidate)
     if (!candidate || *candidate == '\0')
         return 0;
 
-    g_autofree char *q_raw = g_utf8_strdown(query, -1);
+    g_autofree char *q_kw = launcher_extract_keywords(query);
     g_autofree char *c_raw = g_utf8_strdown(candidate, -1);
-
-    /* Normalize '-', '_', '.' to spaces so "blurred dock" == "blurred-dock" */
-    g_autofree char *q = g_strdelimit(g_strdup(q_raw), "-_.", ' ');
     g_autofree char *c = g_strdelimit(g_strdup(c_raw), "-_.", ' ');
-    g_strstrip(q);
     g_strstrip(c);
-    if (*q == '\0')
+
+    if (*q_kw == '\0')
         return 1;
 
-    /* 1. Exact or prefix match */
-    if (strcmp(q, c) == 0)
+    if (strcmp(q_kw, c) == 0)
         return 1000;
-    if (g_str_has_prefix(c, q))
+    if (g_str_has_prefix(c, q_kw))
         return 880;
 
-    /* 2. Substring match */
-    const char *sub = strstr(c, q);
+    const char *sub = strstr(c, q_kw);
     if (sub)
         return (sub == c || *(sub - 1) == ' ') ? 800 : 720;
 
-    /* 3. Lazy ordered subsequence match (e.g. "blfl" -> "blurred files") */
-    const char *qp = q;
-    const char *cp = c;
-    int word_hits = 0;
-    while (*qp && *cp)
+    /* Ordered subsequence match (only for short 1-token lazy abbreviations like "blfl") */
+    if (strchr(q_kw, ' ') == NULL && strlen(q_kw) <= 8)
     {
-        if (*qp == ' ')
+        const char *qp = q_kw;
+        const char *cp = c;
+        int word_hits = 0;
+        while (*qp && *cp)
         {
-            qp++;
-            continue;
+            if (*qp == *cp)
+            {
+                if (cp == c || *(cp - 1) == ' ')
+                    word_hits++;
+                qp++;
+            }
+            cp++;
         }
-        if (*qp == *cp)
-        {
-            if (cp == c || *(cp - 1) == ' ')
-                word_hits++;
-            qp++;
-        }
-        cp++;
+        if (*qp == '\0')
+            return 560 + word_hits * 35;
     }
-    if (*qp == '\0')
-        return 560 + word_hits * 35;
 
-    /* 4. Multi-token typo tolerance: every word in query ("blured", "dock") must fuzzy-match a word in candidate */
-    g_auto(GStrv) q_words = g_strsplit(q, " ", 8);
+    /* Multi-token typo tolerance */
+    g_auto(GStrv) q_words = g_strsplit(q_kw, " ", 8);
     g_auto(GStrv) c_words = g_strsplit(c, " ", 16);
     int total_score = 0;
     int q_count = 0;
@@ -335,165 +370,314 @@ int launcher_fuzzy_score(const char *query, const char *candidate)
                 continue;
 
             if (strcmp(qw, cw) == 0)
-            {
                 best_word_score = MAX(best_word_score, 320);
-            }
             else if (g_str_has_prefix(cw, qw))
-            {
                 best_word_score = MAX(best_word_score, 260);
-            }
             else if (max_typos > 0)
             {
-                int dist = levenshtein_bounded(qw, qlen, cw, wlen);
-                if (dist <= max_typos)
-                    best_word_score = MAX(best_word_score, 220 - dist * 55);
-            }
-        }
 
-        if (best_word_score == 0)
-            return 0;
-        total_score += best_word_score;
-    }
-
-    return (q_count > 0) ? (300 + total_score / q_count) : 0;
+int dist = levenshtein_bounded(qw, qlen, cw, wlen);
+if (dist <= max_typos)
+best_word_score = MAX(best_word_score, 220 - dist * 55);
 }
-
+}
+if (best_word_score == 0)
+return 0;
+total_score += best_word_score;
+}
+return (q_count > 0) ? (300 + total_score / q_count) : 0;
+}
+/* Resolves "where is  installed?" to binary + desktop paths */
+GPtrArray *launcher_find_install_locations(const char *query)
+{
+if (!query)
+return NULL;
+g_autofree char *low = g_utf8_strdown(query, -1);
+if (strstr(low, "where ") == NULL && strstr(low, "installed") == NULL && strstr(low, "which ") == NULL)
+return NULL;
+g_autofree char *kw = launcher_extract_keywords(query);
+if (!kw || strlen(kw) < 2)
+return NULL;
+GPtrArray *results = g_ptr_array_new_with_free_func(g_free);
+/* Try hyphenated, underscored, and spaceless binary names */
+g_autofree char *bin_dash  = g_strdelimit(g_strdup(kw), " ", '-');
+g_autofree char *bin_under = g_strdelimit(g_strdup(kw), " ", '_');
+g_auto(GStrv) parts = g_strsplit(kw, " ", 8);
+g_autofree char *bin_flat  = g_strjoinv("", parts);
+const char *candidates[] = {bin_under, bin_dash, bin_flat, NULL};
+for (int i = 0; candidates[i] != NULL; i++)
+{
+char *found = g_find_program_in_path(candidates[i]);
+if (!found)
+{
+char *p1 = g_build_filename("/usr/local/bin", candidates[i], NULL);
+if (g_file_test(p1, G_FILE_TEST_IS_EXECUTABLE))
+found = p1;
+else
+g_free(p1);
+}
+if (found)
+{
+gboolean dup = FALSE;
+for (guint j = 0; j < results->len; j++)
+{
+if (strcmp(g_ptr_array_index(results, j), found) == 0)
+dup = TRUE;
+}
+if (!dup)
+g_ptr_array_add(results, found);
+else
+g_free(found);
+}
+}
+/* Also check matching .desktop entries */
+GList *apps = g_app_info_get_all();
+for (GList *l = apps; l != NULL; l = l->next)
+{
+GDesktopAppInfo *dai = G_DESKTOP_APP_INFO(l->data);
+const char *name = g_app_info_get_display_name(G_APP_INFO(dai));
+if (name && launcher_fuzzy_score(kw, name) >= 500)
+{
+const char *fname = g_desktop_app_info_get_filename(dai);
+if (fname)
+g_ptr_array_add(results, g_strdup(fname));
+}
+}
+g_list_free_full(apps, g_object_unref);
+if (results->len == 0)
+{
+g_ptr_array_free(results, TRUE);
+return NULL;
+}
+return results;
+}
+static gint compare_recent_items(gconstpointer a, gconstpointer b)
+{
+GtkRecentInfo *ra = *(GtkRecentInfo **)a;
+GtkRecentInfo *rb = *(GtkRecentInfo **)b;
+GDateTime *ta = gtk_recent_info_get_modified(ra);
+GDateTime *tb = gtk_recent_info_get_modified(rb);
+if (!ta || !tb)
+return 0;
+return g_date_time_compare(tb, ta);
+}
+/* Resolves "open last libre office file" / "recent pdf" from GtkRecentManager */
+GPtrArray *launcher_find_recent_files(const char *query)
+{
+if (!query)
+return NULL;
+g_autofree char *low = g_utf8_strdown(query, -1);
+gboolean is_recent_intent = (strstr(low, "last ") != NULL || strstr(low, "latest ") != NULL ||
+strstr(low, "recent ") != NULL ||
+(strstr(low, "open ") != NULL && strstr(low, "file") != NULL));
+if (!is_recent_intent)
+return NULL;
+g_autofree char *kw = launcher_extract_keywords(query);
+g_auto(GStrv) kw_parts = g_strsplit(kw, " ", 8);
+g_autofree char *kw_joined = g_strjoinv("", kw_parts);
+GtkRecentManager *rm = gtk_recent_manager_get_default();
+if (!rm)
+return NULL;
+GList *items = gtk_recent_manager_get_items(rm);
+GPtrArray *matched = g_ptr_array_new_with_free_func((GDestroyNotify)gtk_recent_info_unref);
+for (GList *l = items; l != NULL; l = l->next)
+{
+GtkRecentInfo *ri = (GtkRecentInfo *)l->data;
+if (!gtk_recent_info_is_local(ri))
+{
+gtk_recent_info_unref(ri);
+continue;
+}
+const char *uri = gtk_recent_info_get_uri(ri);
+g_autofree char *path = uri ? g_filename_from_uri(uri, NULL, NULL) : NULL;
+if (!path || !g_file_test(path, G_FILE_TEST_EXISTS))
+{
+gtk_recent_info_unref(ri);
+continue;
+}
+gboolean ok = (*kw_joined == '\0');
+if (!ok)
+{
+g_autofree char *path_low = g_utf8_strdown(path, -1);
+if (strstr(path_low, kw_joined) != NULL)
+ok = TRUE;
+/* Check registering applications (e.g. "libreoffice", "soffice", "blurred_editor") */
+if (!ok)
+{
+gsize n_apps = 0;
+g_auto(GStrv) reg_apps = gtk_recent_info_get_applications(ri, &n_apps);
+for (gsize ai = 0; reg_apps && reg_apps[ai] != NULL; ai++)
+{
+g_autofree char *alow = g_utf8_strdown(reg_apps[ai], -1);
+if (strstr(alow, kw_joined) != NULL ||
+(strstr(kw_joined, "libreoffice") != NULL &&
+(strstr(alow, "libreoffice") != NULL || strstr(alow, "soffice") != NULL)))
+{
+ok = TRUE;
+break;
+}
+}
+}
+/* Check Office extensions if user asked for libreoffice / office */
+if (!ok && (strstr(kw_joined, "libreoffice") != NULL || strstr(kw_joined, "office") != NULL))
+{
+if (g_str_has_suffix(path_low, ".odt") || g_str_has_suffix(path_low, ".ods") ||
+g_str_has_suffix(path_low, ".odp") || g_str_has_suffix(path_low, ".doc") ||
+g_str_has_suffix(path_low, ".docx") || g_str_has_suffix(path_low, ".xls") ||
+g_str_has_suffix(path_low, ".xlsx") || g_str_has_suffix(path_low, ".ppt") ||
+g_str_has_suffix(path_low, ".pptx"))
+ok = TRUE;
+}
+}
+if (ok)
+g_ptr_array_add(matched, ri);
+else
+gtk_recent_info_unref(ri);
+}
+g_list_free(items);
+g_ptr_array_sort(matched, compare_recent_items);
+GPtrArray *paths = g_ptr_array_new_with_free_func(g_free);
+for (guint i = 0; i < matched->len && i < 6; i++)
+{
+GtkRecentInfo *ri = g_ptr_array_index(matched, i);
+char *p = g_filename_from_uri(gtk_recent_info_get_uri(ri), NULL, NULL);
+if (p)
+g_ptr_array_add(paths, p);
+}
+g_ptr_array_free(matched, TRUE);
+if (paths->len == 0)
+{
+g_ptr_array_free(paths, TRUE);
+return NULL;
+}
+return paths;
+}
 /* Parses natural-language queries like "find me a screenshot from yesterday" into a find argv */
 char **launcher_build_nl_find_argv(const char *query, const char *home_dir)
 {
-    if (!query || !home_dir)
-        return NULL;
-
-    g_autofree char *q = g_utf8_strdown(query, -1);
-    g_strstrip(q);
-
-    gboolean has_screenshot = (strstr(q, "screenshot") != NULL);
-    gboolean has_image      = (strstr(q, "image") != NULL || strstr(q, "photo") != NULL || strstr(q, "picture") != NULL);
-    gboolean has_pdf        = (strstr(q, "pdf") != NULL);
-    gboolean has_video      = (strstr(q, "video") != NULL || strstr(q, "recording") != NULL);
-    gboolean has_doc        = (strstr(q, "document") != NULL || strstr(q, "note") != NULL || strstr(q, "text") != NULL);
-    gboolean has_code       = (strstr(q, "code") != NULL || strstr(q, "script") != NULL);
-
-    gboolean has_today      = (strstr(q, "today") != NULL);
-    gboolean has_yesterday  = (strstr(q, "yesterday") != NULL);
-    gboolean has_week       = (strstr(q, "week") != NULL || strstr(q, "recent") != NULL || strstr(q, "latest") != NULL);
-
-    gboolean has_intent = (strstr(q, "find ") != NULL || strstr(q, "show ") != NULL ||
-                           strstr(q, "search ") != NULL || strstr(q, "from ") != NULL ||
-                           has_screenshot || has_today || has_yesterday || has_week);
-
-    if (!has_intent)
-        return NULL;
-
-    gboolean any_filter = (has_screenshot || has_image || has_pdf || has_video || has_doc || has_code ||
-                           has_today || has_yesterday || has_week);
-    if (!any_filter)
-        return NULL;
-
-    GPtrArray *args = g_ptr_array_new_with_free_func(g_free);
-    g_ptr_array_add(args, g_strdup("find"));
-    g_ptr_array_add(args, g_strdup(home_dir));
-    g_ptr_array_add(args, g_strdup("-maxdepth"));
-    g_ptr_array_add(args, g_strdup("4"));
-    g_ptr_array_add(args, g_strdup("-not"));
-    g_ptr_array_add(args, g_strdup("-path"));
-    g_ptr_array_add(args, g_strdup("*/.*"));
-    g_ptr_array_add(args, g_strdup("-type"));
-    g_ptr_array_add(args, g_strdup("f"));
-
-    if (has_today)
-    {
-        g_ptr_array_add(args, g_strdup("-mmin"));
-        g_ptr_array_add(args, g_strdup("-1440"));
-    }
-    else if (has_yesterday)
-    {
-        g_ptr_array_add(args, g_strdup("-mmin"));
-        g_ptr_array_add(args, g_strdup("-2880"));
-    }
-    else if (has_week)
-    {
-        g_ptr_array_add(args, g_strdup("-mtime"));
-        g_ptr_array_add(args, g_strdup("-7"));
-    }
-
-    if (has_screenshot)
-    {
-        g_ptr_array_add(args, g_strdup("("));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*screenshot*"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*grim*"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.png"));
-        g_ptr_array_add(args, g_strdup(")"));
-    }
-    else if (has_image)
-    {
-        g_ptr_array_add(args, g_strdup("("));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.png"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.jpg"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.jpeg"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.webp"));
-        g_ptr_array_add(args, g_strdup(")"));
-    }
-    else if (has_pdf)
-    {
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.pdf"));
-    }
-    else if (has_video)
-    {
-        g_ptr_array_add(args, g_strdup("("));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.mp4"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.mkv"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.webm"));
-        g_ptr_array_add(args, g_strdup(")"));
-    }
-    else if (has_doc)
-    {
-        g_ptr_array_add(args, g_strdup("("));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.pdf"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.md"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.txt"));
-        g_ptr_array_add(args, g_strdup(")"));
-    }
-    else if (has_code)
-    {
-        g_ptr_array_add(args, g_strdup("("));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.c"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.h"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.py"));
-        g_ptr_array_add(args, g_strdup("-o"));
-        g_ptr_array_add(args, g_strdup("-iname"));
-        g_ptr_array_add(args, g_strdup("*.sh"));
-        g_ptr_array_add(args, g_strdup(")"));
-    }
-
-    g_ptr_array_add(args, NULL);
-    return (char **)g_ptr_array_free(args, FALSE);
+if (!query || !home_dir)
+return NULL;
+g_autofree char *q = g_utf8_strdown(query, -1);
+g_strstrip(q);
+gboolean has_screenshot = (strstr(q, "screenshot") != NULL);
+gboolean has_image      = (strstr(q, "image") != NULL || strstr(q, "photo") != NULL || strstr(q, "picture") != NULL);
+gboolean has_pdf        = (strstr(q, "pdf") != NULL);
+gboolean has_video      = (strstr(q, "video") != NULL || strstr(q, "recording") != NULL);
+gboolean has_doc        = (strstr(q, "document") != NULL || strstr(q, "note") != NULL || strstr(q, "text") != NULL);
+gboolean has_code       = (strstr(q, "code") != NULL || strstr(q, "script") != NULL);
+gboolean has_today      = (strstr(q, "today") != NULL);
+gboolean has_yesterday  = (strstr(q, "yesterday") != NULL);
+gboolean has_week       = (strstr(q, "week") != NULL || strstr(q, "recent") != NULL || strstr(q, "latest") != NULL);
+gboolean has_intent = (strstr(q, "find ") != NULL || strstr(q, "show ") != NULL ||
+strstr(q, "search ") != NULL || strstr(q, "from ") != NULL ||
+has_screenshot || has_today || has_yesterday || has_week);
+if (!has_intent)
+return NULL;
+gboolean any_filter = (has_screenshot || has_image || has_pdf || has_video || has_doc || has_code ||
+has_today || has_yesterday || has_week);
+if (!any_filter)
+return NULL;
+GPtrArray *args = g_ptr_array_new_with_free_func(g_free);
+g_ptr_array_add(args, g_strdup("find"));
+g_ptr_array_add(args, g_strdup(home_dir));
+g_ptr_array_add(args, g_strdup("-maxdepth"));
+g_ptr_array_add(args, g_strdup("4"));
+g_ptr_array_add(args, g_strdup("-not"));
+g_ptr_array_add(args, g_strdup("-path"));
+g_ptr_array_add(args, g_strdup("/.*"));
+g_ptr_array_add(args, g_strdup("-type"));
+g_ptr_array_add(args, g_strdup("f"));
+if (has_today)
+{
+g_ptr_array_add(args, g_strdup("-mmin"));
+g_ptr_array_add(args, g_strdup("-1440"));
+}
+else if (has_yesterday)
+{
+g_ptr_array_add(args, g_strdup("-mmin"));
+g_ptr_array_add(args, g_strdup("-2880"));
+}
+else if (has_week)
+{
+g_ptr_array_add(args, g_strdup("-mtime"));
+g_ptr_array_add(args, g_strdup("-7"));
+}
+if (has_screenshot)
+{
+g_ptr_array_add(args, g_strdup("("));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("screenshot"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("grim"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.png"));
+g_ptr_array_add(args, g_strdup(")"));
+}
+else if (has_image)
+{
+g_ptr_array_add(args, g_strdup("("));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.png"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.jpg"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.jpeg"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.webp"));
+g_ptr_array_add(args, g_strdup(")"));
+}
+else if (has_pdf)
+{
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.pdf"));
+}
+else if (has_video)
+{
+g_ptr_array_add(args, g_strdup("("));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.mp4"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.mkv"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.webm"));
+g_ptr_array_add(args, g_strdup(")"));
+}
+else if (has_doc)
+{
+g_ptr_array_add(args, g_strdup("("));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.pdf"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.md"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.txt"));
+g_ptr_array_add(args, g_strdup(")"));
+}
+else if (has_code)
+{
+g_ptr_array_add(args, g_strdup("("));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.c"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.h"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.py"));
+g_ptr_array_add(args, g_strdup("-o"));
+g_ptr_array_add(args, g_strdup("-iname"));
+g_ptr_array_add(args, g_strdup("*.sh"));
+g_ptr_array_add(args, g_strdup(")"));
+}
+g_ptr_array_add(args, NULL);
+return (char **)g_ptr_array_free(args, FALSE);
 }
