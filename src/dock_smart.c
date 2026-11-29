@@ -357,3 +357,143 @@ int launcher_fuzzy_score(const char *query, const char *candidate)
 
     return (q_count > 0) ? (300 + total_score / q_count) : 0;
 }
+
+/* Parses natural-language queries like "find me a screenshot from yesterday" into a find argv */
+char **launcher_build_nl_find_argv(const char *query, const char *home_dir)
+{
+    if (!query || !home_dir)
+        return NULL;
+
+    g_autofree char *q = g_utf8_strdown(query, -1);
+    g_strstrip(q);
+
+    gboolean has_screenshot = (strstr(q, "screenshot") != NULL);
+    gboolean has_image      = (strstr(q, "image") != NULL || strstr(q, "photo") != NULL || strstr(q, "picture") != NULL);
+    gboolean has_pdf        = (strstr(q, "pdf") != NULL);
+    gboolean has_video      = (strstr(q, "video") != NULL || strstr(q, "recording") != NULL);
+    gboolean has_doc        = (strstr(q, "document") != NULL || strstr(q, "note") != NULL || strstr(q, "text") != NULL);
+    gboolean has_code       = (strstr(q, "code") != NULL || strstr(q, "script") != NULL);
+
+    gboolean has_today      = (strstr(q, "today") != NULL);
+    gboolean has_yesterday  = (strstr(q, "yesterday") != NULL);
+    gboolean has_week       = (strstr(q, "week") != NULL || strstr(q, "recent") != NULL || strstr(q, "latest") != NULL);
+
+    gboolean has_intent = (strstr(q, "find ") != NULL || strstr(q, "show ") != NULL ||
+                           strstr(q, "search ") != NULL || strstr(q, "from ") != NULL ||
+                           has_screenshot || has_today || has_yesterday || has_week);
+
+    if (!has_intent)
+        return NULL;
+
+    gboolean any_filter = (has_screenshot || has_image || has_pdf || has_video || has_doc || has_code ||
+                           has_today || has_yesterday || has_week);
+    if (!any_filter)
+        return NULL;
+
+    GPtrArray *args = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(args, g_strdup("find"));
+    g_ptr_array_add(args, g_strdup(home_dir));
+    g_ptr_array_add(args, g_strdup("-maxdepth"));
+    g_ptr_array_add(args, g_strdup("4"));
+    g_ptr_array_add(args, g_strdup("-not"));
+    g_ptr_array_add(args, g_strdup("-path"));
+    g_ptr_array_add(args, g_strdup("*/.*"));
+    g_ptr_array_add(args, g_strdup("-type"));
+    g_ptr_array_add(args, g_strdup("f"));
+
+    if (has_today)
+    {
+        g_ptr_array_add(args, g_strdup("-mmin"));
+        g_ptr_array_add(args, g_strdup("-1440"));
+    }
+    else if (has_yesterday)
+    {
+        g_ptr_array_add(args, g_strdup("-mmin"));
+        g_ptr_array_add(args, g_strdup("-2880"));
+    }
+    else if (has_week)
+    {
+        g_ptr_array_add(args, g_strdup("-mtime"));
+        g_ptr_array_add(args, g_strdup("-7"));
+    }
+
+    if (has_screenshot)
+    {
+        g_ptr_array_add(args, g_strdup("("));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*screenshot*"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*grim*"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.png"));
+        g_ptr_array_add(args, g_strdup(")"));
+    }
+    else if (has_image)
+    {
+        g_ptr_array_add(args, g_strdup("("));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.png"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.jpg"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.jpeg"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.webp"));
+        g_ptr_array_add(args, g_strdup(")"));
+    }
+    else if (has_pdf)
+    {
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.pdf"));
+    }
+    else if (has_video)
+    {
+        g_ptr_array_add(args, g_strdup("("));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.mp4"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.mkv"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.webm"));
+        g_ptr_array_add(args, g_strdup(")"));
+    }
+    else if (has_doc)
+    {
+        g_ptr_array_add(args, g_strdup("("));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.pdf"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.md"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.txt"));
+        g_ptr_array_add(args, g_strdup(")"));
+    }
+    else if (has_code)
+    {
+        g_ptr_array_add(args, g_strdup("("));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.c"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.h"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.py"));
+        g_ptr_array_add(args, g_strdup("-o"));
+        g_ptr_array_add(args, g_strdup("-iname"));
+        g_ptr_array_add(args, g_strdup("*.sh"));
+        g_ptr_array_add(args, g_strdup(")"));
+    }
+
+    g_ptr_array_add(args, NULL);
+    return (char **)g_ptr_array_free(args, FALSE);
+}

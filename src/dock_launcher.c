@@ -327,7 +327,19 @@ for (int i = 0; lines[i] != NULL; i++)
     if (*p == '\0')
         continue;
     g_autofree char *b = g_path_get_basename(p);
-    int sc = launcher_fuzzy_score(cur_q, b);
+    g_auto(GStrv) is_nl = launcher_build_nl_find_argv(cur_q, home);
+    int sc = 0;
+    if (is_nl)
+    {
+        g_autoptr(GFile) gf = g_file_new_for_path(p);
+        g_autoptr(GFileInfo) fi = g_file_query_info(gf, G_FILE_ATTRIBUTE_TIME_MODIFIED, G_FILE_QUERY_INFO_NONE, NULL, NULL);
+        guint64 mt = fi ? g_file_info_get_attribute_uint64(fi, G_FILE_ATTRIBUTE_TIME_MODIFIED) : 0;
+        sc = (int)(mt % 1000000000ULL) + 1;
+    }
+    else
+    {
+        sc = launcher_fuzzy_score(cur_q, b);
+    }
     if (sc > 0)
     {
         ScoredFile sf = {p, sc};
@@ -446,6 +458,23 @@ if (grep_term)
     g_object_unref(g_proc);
     return;
 }
+/* Natural-language file intent ("find me a screenshot from yesterday", "pdfs today", etc.) */
+g_auto(GStrv) nl_argv = launcher_build_nl_find_argv(clean_q, home);
+if (nl_argv)
+{
+    g_autoptr(GError) nl_err = NULL;
+    GSubprocess *nl_proc = g_subprocess_newv((const char * const *)nl_argv,
+                                             G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE,
+                                             &nl_err);
+    if (nl_proc)
+    {
+        state->launcher_file_cancel = g_cancellable_new();
+        g_subprocess_communicate_utf8_async(nl_proc, NULL, state->launcher_file_cancel, on_find_files_finished, state);
+        g_object_unref(nl_proc);
+    }
+    return;
+}
+
 char pfx[3] = {0};
 int pi = 0;
 for (const char *s = clean_q; *s && pi < 2; s++)

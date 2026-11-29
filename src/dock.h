@@ -101,6 +101,7 @@ void close_toplevel_window(ToplevelWindow *tw);
 /* dock_smart.c */
 gboolean launcher_eval_math(const char *query, char *out_buf, size_t out_len);
 int launcher_fuzzy_score(const char *query, const char *candidate);
+char **launcher_build_nl_find_argv(const char *query, const char *home_dir);
 
 /* dock_launcher.c */
 void build_launcher_overlay(DockState *state);
