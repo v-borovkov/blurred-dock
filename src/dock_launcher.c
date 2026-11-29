@@ -738,7 +738,7 @@ static void on_fav_shelf_leave(GtkDropTarget *dt, gpointer user_data)
 
 static gboolean on_fav_card_drop(GtkDropTarget *dt, const GValue *val, double x, double y, gpointer user_data)
 {
-    (void)dt; (void)x; (void)y;
+    (void)y;
     LauncherItemData *target_lid = (LauncherItemData *)user_data;
     if (!target_lid || !G_VALUE_HOLDS_STRING(val))
         return FALSE;
@@ -746,15 +746,14 @@ static gboolean on_fav_card_drop(GtkDropTarget *dt, const GValue *val, double x,
     if (!src_id || *src_id == '\0')
         return FALSE;
 
-    if (is_app_favorite(target_lid->state, src_id))
-    {
-        swap_favorite_apps(target_lid->state, src_id, target_lid->app_id);
-    }
-    else
-    {
+    GtkWidget *target_btn = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(dt));
+    int w = target_btn ? gtk_widget_get_width(target_btn) : 108;
+    gboolean place_after = (x >= (double)w * 0.5);
+
+    if (!is_app_favorite(target_lid->state, src_id))
         add_app_to_favorites(target_lid->state, src_id);
-        swap_favorite_apps(target_lid->state, src_id, target_lid->app_id);
-    }
+
+    move_favorite_app_before_or_after(target_lid->state, src_id, target_lid->app_id, place_after);
     rebuild_launcher_favorites(target_lid->state);
     return TRUE;
 }
@@ -800,6 +799,7 @@ static GtkWidget *create_launcher_app_card(DockState *state, GAppInfo *ai, gbool
     if (is_fav_card)
     {
         GtkDropTarget *cdrop = gtk_drop_target_new(G_TYPE_STRING, GDK_ACTION_COPY | GDK_ACTION_MOVE);
+        gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(cdrop), GTK_PHASE_CAPTURE);
         g_signal_connect(cdrop, "drop", G_CALLBACK(on_fav_card_drop), lid);
         gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(cdrop));
     }

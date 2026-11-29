@@ -95,6 +95,7 @@ gboolean is_app_favorite(DockState *state, const char *app_id);
 void add_app_to_favorites(DockState *state, const char *app_id);
 void remove_app_from_favorites(DockState *state, const char *app_id);
 void swap_favorite_apps(DockState *state, const char *app_id_a, const char *app_id_b);
+void move_favorite_app_before_or_after(DockState *state, const char *src_app_id, const char *target_app_id, gboolean place_after);
 GDesktopAppInfo *resolve_desktop_app_info(const char *app_id_or_wmclass);
 void launch_app_new_instance(const char *app_id);
 

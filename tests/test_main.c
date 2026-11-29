@@ -510,7 +510,7 @@ static void test_launcher_favorites(void)
     g_assert_true(is_app_favorite(s1, "blurred_files.desktop"));
     g_assert_true(is_app_favorite(s1, "blurred_editor.desktop"));
 
-    swap_favorite_apps(s1, "blurred_files.desktop", "blurred_editor.desktop");
+    move_favorite_app_before_or_after(s1, "blurred_editor.desktop", "blurred_files.desktop", FALSE);
     g_assert_cmpstr((const char *)g_list_nth_data(s1->favorite_app_ids, 0), ==, "blurred_editor.desktop");
     g_assert_cmpstr((const char *)g_list_nth_data(s1->favorite_app_ids, 1), ==, "blurred_files.desktop");
     free_test_state(s1);

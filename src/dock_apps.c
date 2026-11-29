@@ -456,3 +456,44 @@ void swap_favorite_apps(DockState *state, const char *app_id_a, const char *app_
         save_dock_settings(state);
     }
 }
+
+void move_favorite_app_before_or_after(DockState *state, const char *src_app_id, const char *target_app_id, gboolean place_after)
+{
+    if (!state || !src_app_id || !target_app_id || app_id_matches(src_app_id, target_app_id))
+        return;
+
+    GList *src_node = NULL;
+    GList *dst_node = NULL;
+    for (GList *l = state->favorite_app_ids; l != NULL; l = l->next)
+    {
+        if (app_id_matches((const char *)l->data, src_app_id))
+            src_node = l;
+        if (app_id_matches((const char *)l->data, target_app_id))
+            dst_node = l;
+    }
+
+    if (!src_node || !dst_node || src_node == dst_node)
+        return;
+
+    char *moved_id = (char *)src_node->data;
+    state->favorite_app_ids = g_list_delete_link(state->favorite_app_ids, src_node);
+
+    dst_node = NULL;
+    for (GList *l = state->favorite_app_ids; l != NULL; l = l->next)
+    {
+        if (app_id_matches((const char *)l->data, target_app_id))
+        {
+            dst_node = l;
+            break;
+        }
+    }
+
+    if (!dst_node)
+        state->favorite_app_ids = g_list_append(state->favorite_app_ids, moved_id);
+    else if (place_after)
+        state->favorite_app_ids = g_list_insert_before(state->favorite_app_ids, dst_node->next, moved_id);
+    else
+        state->favorite_app_ids = g_list_insert_before(state->favorite_app_ids, dst_node, moved_id);
+
+    save_dock_settings(state);
+}
