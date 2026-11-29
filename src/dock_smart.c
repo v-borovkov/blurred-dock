@@ -751,6 +751,39 @@ static char *resolve_owning_package_for_app_query(const char *raw_target)
     char *resolved_pkg = NULL;
     if (best_ai && best_score >= 450)
     {
+        /* 1. Detect Flatpak apps so we never suggest removing the "flatpak" runtime! */
+        const char *cmdline = g_app_info_get_commandline(best_ai);
+        g_autofree char *x_flatpak = G_IS_DESKTOP_APP_INFO(best_ai)
+            ? g_desktop_app_info_get_string(G_DESKTOP_APP_INFO(best_ai), "X-Flatpak")
+            : NULL;
+        if (x_flatpak && *x_flatpak)
+        {
+            g_list_free_full(apps, g_object_unref);
+            return g_strdup_printf("flatpak:%s", g_strstrip(x_flatpak));
+        }
+        if (cmdline && strstr(cmdline, "flatpak") != NULL && strstr(cmdline, "run ") != NULL)
+        {
+            const char *rp = strstr(cmdline, "run ") + 4;
+            while (*rp == ' ' || *rp == '-')
+            {
+                while (*rp && *rp != ' ') rp++;
+                while (*rp == ' ') rp++;
+            }
+            GString *fid = g_string_new("");
+            while (*rp && (g_ascii_isalnum(*rp) || *rp == '.' || *rp == '-' || *rp == '_'))
+            {
+                g_string_append_c(fid, *rp);
+                rp++;
+            }
+            if (fid->len > 0)
+            {
+                g_list_free_full(apps, g_object_unref);
+                g_autofree char *id_str = g_string_free(fid, FALSE);
+                return g_strdup_printf("flatpak:%s", id_str);
+            }
+            g_string_free(fid, TRUE);
+        }
+
         const char *exe = g_app_info_get_executable(best_ai);
         g_autofree char *bin_path = exe ? g_find_program_in_path(exe) : NULL;
         if (bin_path)
@@ -986,9 +1019,16 @@ GPtrArray *launcher_find_smart_actions(const char *query)
     if (pkg_name)
     {
         const char *term = detect_terminal_bin();
-        g_autofree char *cmd = build_pkg_command(is_rm_pkg ? "remove" : "install", pkg_name);
+        gboolean is_fp = g_str_has_prefix(pkg_name, "flatpak:");
+        const char *clean_target = is_fp ? (pkg_name + 8) : pkg_name;
+        g_autofree char *cmd = is_fp
+            ? g_strdup_printf("flatpak uninstall %s", clean_target)
+            : build_pkg_command(is_rm_pkg ? "remove" : "install", clean_target);
         g_autofree char *sh_line = g_strdup_printf("%s; echo; read -p 'Press Enter to close...' _", cmd);
-        g_autofree char *title = g_strdup_printf("%s Package \"%s\"", is_rm_pkg ? "Remove" : "Install", pkg_name);
+        g_autofree char *title = g_strdup_printf("%s %s \"%s\"",
+                                               is_rm_pkg ? "Remove" : "Install",
+                                               is_fp ? "Flatpak" : "Package",
+                                               clean_target);
         g_autofree char *sub = g_strdup_printf("Run %s in %s", cmd, term);
         const char * const a[] = {term, "-e", "sh", "-c", sh_line, NULL};
         g_ptr_array_add(list, make_action(title, sub, "system-software-install-symbolic", a));
