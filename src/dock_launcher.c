@@ -679,6 +679,173 @@ unpin_app_from_dock(lid->state, lid->app_id);
 else
 pin_app_to_dock(lid->state, lid->app_id);
 }
+static void rebuild_launcher_favorites(DockState *state);
+static void on_launcher_app_rclick(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data);
+
+static void on_launcher_fav_menu_clicked(GtkButton *btn, gpointer user_data)
+{
+    LauncherItemData *lid = (LauncherItemData *)user_data;
+    GtkWidget *popover = gtk_widget_get_ancestor(GTK_WIDGET(btn), GTK_TYPE_POPOVER);
+    if (popover)
+        gtk_popover_popdown(GTK_POPOVER(popover));
+
+    if (is_app_favorite(lid->state, lid->app_id))
+        remove_app_from_favorites(lid->state, lid->app_id);
+    else
+        add_app_to_favorites(lid->state, lid->app_id);
+
+    rebuild_launcher_favorites(lid->state);
+}
+
+static GdkContentProvider *on_launcher_drag_prepare(GtkDragSource *src, double x, double y, gpointer user_data)
+{
+    (void)src; (void)x; (void)y;
+    LauncherItemData *lid = (LauncherItemData *)user_data;
+    if (!lid || !lid->app_id)
+        return NULL;
+    return gdk_content_provider_new_typed(G_TYPE_STRING, lid->app_id);
+}
+
+static gboolean on_fav_shelf_drop(GtkDropTarget *dt, const GValue *val, double x, double y, gpointer user_data)
+{
+    (void)dt; (void)x; (void)y;
+    DockState *state = (DockState *)user_data;
+    if (!G_VALUE_HOLDS_STRING(val))
+        return FALSE;
+    const char *src_id = g_value_get_string(val);
+    if (!src_id || *src_id == '\0')
+        return FALSE;
+
+    add_app_to_favorites(state, src_id);
+    rebuild_launcher_favorites(state);
+    return TRUE;
+}
+
+static GdkDragAction on_fav_shelf_enter(GtkDropTarget *dt, double x, double y, gpointer user_data)
+{
+    (void)dt; (void)x; (void)y;
+    GtkWidget *shelf = GTK_WIDGET(user_data);
+    gtk_widget_add_css_class(shelf, "drop-hover");
+    return GDK_ACTION_COPY;
+}
+
+static void on_fav_shelf_leave(GtkDropTarget *dt, gpointer user_data)
+{
+    (void)dt;
+    GtkWidget *shelf = GTK_WIDGET(user_data);
+    gtk_widget_remove_css_class(shelf, "drop-hover");
+}
+
+static gboolean on_fav_card_drop(GtkDropTarget *dt, const GValue *val, double x, double y, gpointer user_data)
+{
+    (void)dt; (void)x; (void)y;
+    LauncherItemData *target_lid = (LauncherItemData *)user_data;
+    if (!target_lid || !G_VALUE_HOLDS_STRING(val))
+        return FALSE;
+    const char *src_id = g_value_get_string(val);
+    if (!src_id || *src_id == '\0')
+        return FALSE;
+
+    if (is_app_favorite(target_lid->state, src_id))
+    {
+        swap_favorite_apps(target_lid->state, src_id, target_lid->app_id);
+    }
+    else
+    {
+        add_app_to_favorites(target_lid->state, src_id);
+        swap_favorite_apps(target_lid->state, src_id, target_lid->app_id);
+    }
+    rebuild_launcher_favorites(target_lid->state);
+    return TRUE;
+}
+
+static GtkWidget *create_launcher_app_card(DockState *state, GAppInfo *ai, gboolean is_fav_card)
+{
+    const char *name = g_app_info_get_display_name(ai);
+    const char *id = g_app_info_get_id(ai);
+
+    GtkWidget *btn = gtk_button_new();
+    gtk_widget_add_css_class(btn, "launcher-app-btn");
+    gtk_widget_set_size_request(btn, is_fav_card ? 108 : 118, is_fav_card ? 94 : 108);
+    gtk_widget_set_valign(btn, GTK_ALIGN_START);
+
+    GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, is_fav_card ? 6 : 8);
+    gtk_widget_set_halign(vbox, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(vbox, GTK_ALIGN_CENTER);
+
+    GIcon *gicon = g_app_info_get_icon(ai);
+    GtkWidget *icon = gicon
+                          ? gtk_image_new_from_gicon(gicon)
+                          : gtk_image_new_from_icon_name("application-x-executable");
+    gtk_image_set_pixel_size(GTK_IMAGE(icon), is_fav_card ? 40 : 48);
+
+    GtkWidget *lbl = gtk_label_new(name);
+    gtk_widget_add_css_class(lbl, "launcher-app-label");
+    gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(lbl), 12);
+
+    gtk_box_append(GTK_BOX(vbox), icon);
+    gtk_box_append(GTK_BOX(vbox), lbl);
+    gtk_button_set_child(GTK_BUTTON(btn), vbox);
+
+    LauncherItemData *lid = g_new0(LauncherItemData, 1);
+    lid->state = state;
+    lid->app_id = g_strdup(id);
+
+    GtkDragSource *dsrc = gtk_drag_source_new();
+    gtk_drag_source_set_actions(dsrc, GDK_ACTION_COPY | GDK_ACTION_MOVE);
+    g_signal_connect(dsrc, "prepare", G_CALLBACK(on_launcher_drag_prepare), lid);
+    gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(dsrc));
+
+    if (is_fav_card)
+    {
+        GtkDropTarget *cdrop = gtk_drop_target_new(G_TYPE_STRING, GDK_ACTION_COPY | GDK_ACTION_MOVE);
+        g_signal_connect(cdrop, "drop", G_CALLBACK(on_fav_card_drop), lid);
+        gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(cdrop));
+    }
+
+    GtkGesture *rclick = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rclick), GDK_BUTTON_SECONDARY);
+    g_signal_connect(rclick, "pressed", G_CALLBACK(on_launcher_app_rclick), lid);
+    gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(rclick));
+
+    g_signal_connect_data(btn, "clicked", G_CALLBACK(on_launcher_app_clicked),
+                          lid, free_launcher_item_data, 0);
+    return btn;
+}
+
+static void rebuild_launcher_favorites(DockState *state)
+{
+    if (!state || !state->launcher_fav_box)
+        return;
+
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(state->launcher_fav_box)) != NULL)
+        gtk_box_remove(GTK_BOX(state->launcher_fav_box), child);
+
+    guint count = 0;
+    for (GList *l = state->favorite_app_ids; l != NULL; l = l->next)
+    {
+        const char *fav_id = (const char *)l->data;
+        GDesktopAppInfo *dai = resolve_desktop_app_info(fav_id);
+        if (!dai)
+            continue;
+        GtkWidget *card = create_launcher_app_card(state, G_APP_INFO(dai), TRUE);
+        gtk_box_append(GTK_BOX(state->launcher_fav_box), card);
+        g_object_unref(dai);
+        count++;
+    }
+
+    if (count == 0)
+    {
+        GtkWidget *hint = gtk_label_new("Favorites  •  Drag apps here or right-click -> Add to Favorites");
+        gtk_widget_add_css_class(hint, "launcher-favorites-empty");
+        gtk_widget_set_hexpand(hint, TRUE);
+        gtk_widget_set_halign(hint, GTK_ALIGN_CENTER);
+        gtk_box_append(GTK_BOX(state->launcher_fav_box), hint);
+    }
+}
+
 static void on_launcher_app_rclick(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data)
 {
 (void)n_press;
@@ -696,6 +863,12 @@ const char *lbl = is_app_pinned(lid->state, lid->app_id) ? "Unpin from Dock" : "
 GtkWidget *pin_btn = gtk_button_new_with_label(lbl);
 gtk_widget_add_css_class(pin_btn, "dock-menu-btn");
 g_signal_connect(pin_btn, "clicked", G_CALLBACK(on_launcher_pin_clicked), lid);
+const char *fav_lbl = is_app_favorite(lid->state, lid->app_id) ? "Remove from Favorites" : "Add to Favorites";
+GtkWidget *fav_btn = gtk_button_new_with_label(fav_lbl);
+gtk_widget_add_css_class(fav_btn, "dock-menu-btn");
+g_signal_connect(fav_btn, "clicked", G_CALLBACK(on_launcher_fav_menu_clicked), lid);
+
+gtk_box_append(GTK_BOX(box), fav_btn);
 gtk_box_append(GTK_BOX(box), pin_btn);
 gtk_popover_set_child(GTK_POPOVER(popover), box);
 gtk_popover_popup(GTK_POPOVER(popover));
@@ -741,6 +914,8 @@ g_free(mlbl);
 }
 /* 2. Filter & relevance-rank installed applications (lazy subsequence + typo-tolerant) */
 gboolean has_query = (filter_query && *filter_query != '\0');
+if (state->launcher_fav_section)
+    gtk_widget_set_visible(state->launcher_fav_section, !has_query);
 GList *apps = g_app_info_get_all();
 GArray *scored = g_array_new(FALSE, FALSE, sizeof(ScoredApp));
 for (GList *l = apps; l != NULL; l = l->next)
@@ -769,36 +944,7 @@ g_array_sort(scored, compare_scored_apps);
 for (guint idx = 0; idx < scored->len; idx++)
 {
 GAppInfo *ai = g_array_index(scored, ScoredApp, idx).ai;
-const char *name = g_app_info_get_display_name(ai);
-const char *id = g_app_info_get_id(ai);
-GtkWidget *btn = gtk_button_new();
-gtk_widget_add_css_class(btn, "launcher-app-btn");
-gtk_widget_set_size_request(btn, 118, 108);
-gtk_widget_set_valign(btn, GTK_ALIGN_START);
-GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-gtk_widget_set_halign(vbox, GTK_ALIGN_CENTER);
-gtk_widget_set_valign(vbox, GTK_ALIGN_CENTER);
-GIcon *gicon = g_app_info_get_icon(ai);
-GtkWidget *icon = gicon
-? gtk_image_new_from_gicon(gicon)
-: gtk_image_new_from_icon_name("application-x-executable");
-gtk_image_set_pixel_size(GTK_IMAGE(icon), 48);
-GtkWidget *lbl = gtk_label_new(name);
-gtk_widget_add_css_class(lbl, "launcher-app-label");
-gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
-gtk_label_set_max_width_chars(GTK_LABEL(lbl), 13);
-gtk_box_append(GTK_BOX(vbox), icon);
-gtk_box_append(GTK_BOX(vbox), lbl);
-gtk_button_set_child(GTK_BUTTON(btn), vbox);
-LauncherItemData *lid = g_new0(LauncherItemData, 1);
-lid->state = state;
-lid->app_id = g_strdup(id);
-GtkGesture *rclick = gtk_gesture_click_new();
-gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rclick), GDK_BUTTON_SECONDARY);
-g_signal_connect(rclick, "pressed", G_CALLBACK(on_launcher_app_rclick), lid);
-gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(rclick));
-g_signal_connect_data(btn, "clicked", G_CALLBACK(on_launcher_app_clicked),
-lid, free_launcher_item_data, 0);
+GtkWidget *btn = create_launcher_app_card(state, ai, FALSE);
 gtk_flow_box_append(GTK_FLOW_BOX(state->launcher_flowbox), btn);
 }
 g_array_free(scored, TRUE);
@@ -1059,9 +1205,30 @@ gtk_widget_set_size_request(actions_box, 640, -1);
 gtk_widget_set_halign(actions_box, GTK_ALIGN_CENTER);
 gtk_widget_set_visible(actions_box, FALSE);
 state->launcher_actions_box = actions_box;
+GtkWidget *fav_section = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+gtk_widget_set_halign(fav_section, GTK_ALIGN_FILL);
+
+GtkWidget *fav_shelf = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+gtk_widget_add_css_class(fav_shelf, "launcher-favorites-shelf");
+gtk_widget_set_halign(fav_shelf, GTK_ALIGN_CENTER);
+
+GtkDropTarget *shelf_drop = gtk_drop_target_new(G_TYPE_STRING, GDK_ACTION_COPY | GDK_ACTION_MOVE);
+g_signal_connect(shelf_drop, "drop", G_CALLBACK(on_fav_shelf_drop), state);
+
+g_signal_connect(shelf_drop, "enter", G_CALLBACK(on_fav_shelf_enter), fav_shelf);
+g_signal_connect(shelf_drop, "leave", G_CALLBACK(on_fav_shelf_leave), fav_shelf);
+gtk_widget_add_controller(fav_shelf, GTK_EVENT_CONTROLLER(shelf_drop));
+GtkWidget *fav_sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+gtk_widget_add_css_class(fav_sep, "launcher-favorites-sep");
+gtk_box_append(GTK_BOX(fav_section), fav_shelf);
+gtk_box_append(GTK_BOX(fav_section), fav_sep);
+state->launcher_fav_section = fav_section;
+state->launcher_fav_box = fav_shelf;
+rebuild_launcher_favorites(state);
 gtk_box_append(GTK_BOX(card), search);
 gtk_box_append(GTK_BOX(card), actions_box);
 gtk_box_append(GTK_BOX(card), math_btn);
+gtk_box_append(GTK_BOX(card), fav_section);
 gtk_box_append(GTK_BOX(card), fade_wrap);
 gtk_box_append(GTK_BOX(card), files_box);
 gtk_box_append(GTK_BOX(card), session_row);
@@ -1082,7 +1249,8 @@ else
 {
 state->launcher_visible = TRUE;
 gtk_editable_set_text(GTK_EDITABLE(state->launcher_search), "");
-populate_launcher_grid(state, NULL);
+rebuild_launcher_favorites(state);
+        populate_launcher_grid(state, NULL);
 reset_launcher_scroll_to_top(state);
 gtk_window_present(GTK_WINDOW(state->launcher_window));
 gtk_widget_grab_focus(state->launcher_search);

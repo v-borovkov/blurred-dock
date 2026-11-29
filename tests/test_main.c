@@ -56,6 +56,7 @@ static void free_test_state(DockState *state)
         gtk_window_destroy(GTK_WINDOW(state->window));
     }
     g_list_free_full(state->pinned_app_ids, g_free);
+    g_list_free_full(state->favorite_app_ids, g_free);
     for (GList *l = state->toplevels; l != NULL; l = l->next)
     {
         ToplevelWindow *tw = (ToplevelWindow *)l->data;
@@ -495,6 +496,38 @@ g_auto(GStrv) nl2 = launcher_build_nl_find_argv("pdfs today", "/tmp");
 g_assert_nonnull(nl2);
 g_assert_null(launcher_build_nl_find_argv("calculator", "/tmp"));
 }
+/* Test 17: Launcher Favorites Add, Deduplication, Swap, Remove & Persistence */
+static void test_launcher_favorites(void)
+{
+    setup_isolated_config();
+    DockState *s1 = create_test_state();
+
+    add_app_to_favorites(s1, "blurred_files.desktop");
+    add_app_to_favorites(s1, "blurred_editor.desktop");
+    add_app_to_favorites(s1, "blurred_files.desktop");
+
+    g_assert_cmpuint(g_list_length(s1->favorite_app_ids), ==, 2);
+    g_assert_true(is_app_favorite(s1, "blurred_files.desktop"));
+    g_assert_true(is_app_favorite(s1, "blurred_editor.desktop"));
+
+    swap_favorite_apps(s1, "blurred_files.desktop", "blurred_editor.desktop");
+    g_assert_cmpstr((const char *)g_list_nth_data(s1->favorite_app_ids, 0), ==, "blurred_editor.desktop");
+    g_assert_cmpstr((const char *)g_list_nth_data(s1->favorite_app_ids, 1), ==, "blurred_files.desktop");
+    free_test_state(s1);
+
+    DockState *s2 = create_test_state();
+    load_dock_settings(s2);
+    g_assert_cmpuint(g_list_length(s2->favorite_app_ids), ==, 2);
+    g_assert_cmpstr((const char *)g_list_nth_data(s2->favorite_app_ids, 0), ==, "blurred_editor.desktop");
+
+    remove_app_from_favorites(s2, "blurred_editor.desktop");
+    g_assert_cmpuint(g_list_length(s2->favorite_app_ids), ==, 1);
+    g_assert_false(is_app_favorite(s2, "blurred_editor.desktop"));
+
+    free_test_state(s2);
+    teardown_isolated_config();
+}
+
 int main(int argc, char **argv)
 {
     temp_config_dir = g_dir_make_tmp("blurred-dock-test-XXXXXX", NULL);
@@ -519,6 +552,7 @@ int main(int argc, char **argv)
     g_test_add_func("/dock/launcher/scroll_reset_and_single_row_valign", test_launcher_scroll_reset_and_alignment);
     g_test_add_func("/dock/launcher/smart_math_and_fuzzy", test_smart_launcher_math_and_fuzzy);
     g_test_add_func("/dock/launcher/smart_intent_combinations", test_smart_launcher_combinations);
+    g_test_add_func("/dock/launcher/favorites_crud_and_swap", test_launcher_favorites);
     int status = g_test_run();
     if (temp_config_dir)
     {
