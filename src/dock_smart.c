@@ -682,6 +682,90 @@ g_ptr_array_add(args, NULL);
 return (char **)g_ptr_array_free(args, FALSE);
 }
 
+static const char *detect_terminal_bin(void)
+{
+    const char * const terms[] = {"foot", "kitty", "alacritty", "wezterm", "gnome-terminal", "konsole", "xterm", NULL};
+    for (int i = 0; terms[i] != NULL; i++)
+    {
+        if (g_find_program_in_path(terms[i]))
+            return terms[i];
+    }
+    return "foot";
+}
+
+static char *build_pkg_command(const char *op, const char *pkg_or_null)
+{
+    gboolean has_zypper = (g_find_program_in_path("zypper") != NULL);
+    gboolean has_dnf    = (g_find_program_in_path("dnf") != NULL);
+    gboolean has_apt    = (g_find_program_in_path("apt") != NULL);
+    gboolean has_pacman = (g_find_program_in_path("pacman") != NULL);
+
+    if (strcmp(op, "update") == 0)
+    {
+        if (has_zypper) return g_strdup("sudo zypper dup");
+        if (has_dnf)    return g_strdup("sudo dnf upgrade");
+        if (has_apt)    return g_strdup("sudo apt update && sudo apt upgrade");
+        if (has_pacman) return g_strdup("sudo pacman -Syu");
+        return g_strdup("sudo zypper dup");
+    }
+    if (strcmp(op, "remove") == 0 && pkg_or_null)
+    {
+        if (has_zypper) return g_strdup_printf("sudo zypper remove %s", pkg_or_null);
+        if (has_dnf)    return g_strdup_printf("sudo dnf remove %s", pkg_or_null);
+        if (has_apt)    return g_strdup_printf("sudo apt remove %s", pkg_or_null);
+        if (has_pacman) return g_strdup_printf("sudo pacman -Rns %s", pkg_or_null);
+        return g_strdup_printf("sudo zypper remove %s", pkg_or_null);
+    }
+    if (pkg_or_null)
+    {
+        if (has_zypper) return g_strdup_printf("sudo zypper install %s", pkg_or_null);
+        if (has_dnf)    return g_strdup_printf("sudo dnf install %s", pkg_or_null);
+        if (has_apt)    return g_strdup_printf("sudo apt install %s", pkg_or_null);
+        if (has_pacman) return g_strdup_printf("sudo pacman -S %s", pkg_or_null);
+        return g_strdup_printf("sudo zypper install %s", pkg_or_null);
+    }
+    return NULL;
+}
+
+static char *extract_package_target(const char *q_low, gboolean *out_is_remove)
+{
+    if (out_is_remove) *out_is_remove = FALSE;
+    const char *p = NULL;
+    if ((p = strstr(q_low, "install ")) != NULL && strstr(q_low, "installed") == NULL && strstr(q_low, "uninstall") == NULL)
+        p += 8;
+    else if ((p = strstr(q_low, "uninstall ")) != NULL)
+    {
+        if (out_is_remove) *out_is_remove = TRUE;
+        p += 10;
+    }
+    else if ((p = strstr(q_low, "remove package ")) != NULL)
+    {
+        if (out_is_remove) *out_is_remove = TRUE;
+        p += 15;
+    }
+    else
+        return NULL;
+
+    while (*p == ' ') p++;
+    if (g_str_has_prefix(p, "a package ")) p += 10;
+    else if (g_str_has_prefix(p, "the package ")) p += 12;
+    else if (g_str_has_prefix(p, "package ")) p += 8;
+    while (*p == ' ') p++;
+
+    GString *pkg = g_string_new("");
+    while (*p && (g_ascii_isalnum(*p) || *p == '-' || *p == '_' || *p == '.' || *p == '+'))
+    {
+        g_string_append_c(pkg, *p);
+        p++;
+    }
+    if (pkg->len == 0)
+    {
+        g_string_free(pkg, TRUE);
+        return NULL;
+    }
+    return g_string_free(pkg, FALSE);
+}
+
 void launcher_action_free(gpointer data)
 {
     LauncherAction *act = (LauncherAction *)data;
@@ -738,11 +822,11 @@ GPtrArray *launcher_find_smart_actions(const char *query)
                 "Run wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0",
                 "microphone-sensitivity-high-symbolic", a2));
         }
-        const char * const a3[] = {"blurred_settings", "--page", "panel", NULL};
+        const char * const a0[] = {"blurred_settings", "--page", "sound", NULL};
         g_ptr_array_add(list, make_action(
-            "Panel & Audio Tray Settings",
-            "Configure top-bar audio controls in Blurred Control Center",
-            "preferences-system-symbolic", a3));
+            "Sound & Microphone Settings",
+            "Select input mic, adjust gain & unmute in Blurred Control Center",
+            "audio-input-microphone-symbolic", a0));
     }
 
     /* Display / Resolution / Refresh Rate */
@@ -808,6 +892,135 @@ GPtrArray *launcher_find_smart_actions(const char *query)
             "Panel & System Tray Settings",
             "Configure top bar widgets & network/audio applets",
             "preferences-system-network-symbolic", a));
+    }
+
+    if (strstr(q, "about") != NULL || strstr(q, "system") != NULL || strstr(q, "specs") != NULL ||
+        strstr(q, "fastfetch") != NULL || strstr(q, "neofetch") != NULL || strstr(q, "hardware") != NULL ||
+        strstr(q, "kernel") != NULL || strstr(q, "cpu") != NULL || strstr(q, "gpu") != NULL)
+    {
+        const char * const a[] = {"blurred_settings", "--page", "system", NULL};
+        g_ptr_array_add(list, make_action(
+            "About & System Information",
+            "View OS, kernel, CPU, GPU, memory & uptime specs",
+            "computer-symbolic", a));
+    }
+
+    /* Package Install / Remove / System Update */
+    gboolean is_rm_pkg = FALSE;
+    g_autofree char *pkg_name = extract_package_target(q, &is_rm_pkg);
+    if (pkg_name)
+    {
+        const char *term = detect_terminal_bin();
+        g_autofree char *cmd = build_pkg_command(is_rm_pkg ? "remove" : "install", pkg_name);
+        g_autofree char *sh_line = g_strdup_printf("%s; echo; read -p 'Press Enter to close...' _", cmd);
+        g_autofree char *title = g_strdup_printf("%s Package \"%s\"", is_rm_pkg ? "Remove" : "Install", pkg_name);
+        g_autofree char *sub = g_strdup_printf("Run %s in %s", cmd, term);
+        const char * const a[] = {term, "-e", "sh", "-c", sh_line, NULL};
+        g_ptr_array_add(list, make_action(title, sub, "system-software-install-symbolic", a));
+    }
+    else if (strstr(q, "update system") != NULL || strstr(q, "upgrade system") != NULL ||
+             strstr(q, "upgrade packages") != NULL || strstr(q, "update packages") != NULL)
+    {
+        const char *term = detect_terminal_bin();
+        g_autofree char *cmd = build_pkg_command("update", NULL);
+        g_autofree char *sh_line = g_strdup_printf("%s; echo; read -p 'Press Enter to close...' _", cmd);
+        g_autofree char *sub = g_strdup_printf("Run %s in %s", cmd, term);
+        const char * const a[] = {term, "-e", "sh", "-c", sh_line, NULL};
+        g_ptr_array_add(list, make_action("Update System Packages", sub, "software-update-available-symbolic", a));
+    }
+
+    /* Screenshot capture */
+    if (strstr(q, "take a screenshot") != NULL || strstr(q, "take screenshot") != NULL ||
+        strstr(q, "capture screen") != NULL || strcmp(q, "screenshot") == 0)
+    {
+        const char * const a[] = {
+            "sh", "-c",
+            "mkdir -p ~/Pictures && F=~/Pictures/screenshot-$(date +%Y%m%d-%H%M%S).png && grim \"$F\" && blurred_viewer \"$F\"",
+            NULL
+        };
+        g_ptr_array_add(list, make_action(
+            "Take Fullscreen Screenshot",
+            "Save PNG to ~/Pictures and open in Blurred Viewer",
+            "camera-photo-symbolic", a));
+    }
+
+    /* Task Manager / Slow PC / RAM & CPU Usage */
+    if (strstr(q, "task manager") != NULL || strstr(q, "kill process") != NULL ||
+        strstr(q, "slow pc") != NULL || strstr(q, "ram usage") != NULL || strstr(q, "cpu usage") != NULL)
+    {
+        const char * const a[] = {"blurred_monitor", NULL};
+        g_ptr_array_add(list, make_action(
+            "Open Blurred System Monitor",
+            "Inspect live CPU, memory, network & running processes",
+            "utilities-system-monitor-symbolic", a));
+    }
+
+    /* Dark / Light Theme Quick Switch */
+    if (strstr(q, "dark mode") != NULL || strstr(q, "light mode") != NULL || strstr(q, "switch theme") != NULL)
+    {
+        const char * const a[] = {"blurred_settings", "--page", "appearance", NULL};
+        g_ptr_array_add(list, make_action(
+            "Switch Dark / Light Appearance",
+            "Open Appearance & Theme controls in Blurred Control Center",
+            "preferences-desktop-appearance-symbolic", a));
+    }
+
+    /* Quick Folder Shortcuts */
+    if (strstr(q, "downloads") != NULL || strstr(q, "documents") != NULL ||
+        strstr(q, "pictures") != NULL || strstr(q, "home folder") != NULL)
+    {
+        const char *home = g_get_home_dir();
+        g_autofree char *target_dir = NULL;
+        const char *label = "Open Home Folder";
+        if (strstr(q, "downloads") != NULL)
+        {
+            const char *d = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+            target_dir = d ? g_strdup(d) : g_build_filename(home, "Downloads", NULL);
+            label = "Open Downloads Folder";
+        }
+        else if (strstr(q, "documents") != NULL)
+        {
+            const char *d = g_get_user_special_dir(G_USER_DIRECTORY_DOCUMENTS);
+            target_dir = d ? g_strdup(d) : g_build_filename(home, "Documents", NULL);
+            label = "Open Documents Folder";
+        }
+        else if (strstr(q, "pictures") != NULL)
+        {
+            const char *d = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+            target_dir = d ? g_strdup(d) : g_build_filename(home, "Pictures", NULL);
+            label = "Open Pictures Folder";
+        }
+        else if (home)
+        {
+            target_dir = g_strdup(home);
+        }
+        if (target_dir)
+        {
+            const char * const a[] = {"blurred_files", target_dir, NULL};
+            g_ptr_array_add(list, make_action(label, target_dir, "folder-symbolic", a));
+        }
+    }
+
+    /* Power & Session Shortcuts */
+    if (strstr(q, "lock screen") != NULL || strstr(q, "lock pc") != NULL)
+    {
+        const char * const a[] = {"loginctl", "lock-session", NULL};
+        g_ptr_array_add(list, make_action("Lock Screen", "Lock current Wayland session", "system-lock-screen-symbolic", a));
+    }
+    if (strstr(q, "sleep") != NULL || strstr(q, "suspend") != NULL)
+    {
+        const char * const a[] = {"systemctl", "suspend", NULL};
+        g_ptr_array_add(list, make_action("Suspend / Sleep", "Put computer into low-power sleep", "weather-clear-night-symbolic", a));
+    }
+    if (strstr(q, "restart") != NULL || strstr(q, "reboot") != NULL)
+    {
+        const char * const a[] = {"systemctl", "reboot", NULL};
+        g_ptr_array_add(list, make_action("Restart Computer", "Reboot system via systemd", "system-reboot-symbolic", a));
+    }
+    if (strstr(q, "shutdown") != NULL || strstr(q, "power off") != NULL || strstr(q, "turn off") != NULL)
+    {
+        const char * const a[] = {"systemctl", "poweroff", NULL};
+        g_ptr_array_add(list, make_action("Power Off Computer", "Shut down system via systemd", "system-shutdown-symbolic", a));
     }
 
     if (list->len == 0)

@@ -434,6 +434,66 @@ static void test_launcher_scroll_reset_and_alignment(void)
     hide_launcher_overlay(state);
     free_test_state(state);
 }
+/* Test 15: Smart Launcher Math, Fuzzy/Typo Ranking & Stop-Word Extraction */
+static void test_smart_launcher_math_and_fuzzy(void)
+{
+    char buf[64];
+    g_assert_true(launcher_eval_math("1920 / 16 * 9", buf, sizeof(buf)));
+    g_assert_cmpstr(buf, ==, "1080");
+
+    g_assert_true(launcher_eval_math("sqrt(256) + 12", buf, sizeof(buf)));
+    g_assert_cmpstr(buf, ==, "28");
+
+    g_assert_false(launcher_eval_math("1920 / 0", buf, sizeof(buf)));
+    g_assert_false(launcher_eval_math("blurred files", buf, sizeof(buf)));
+
+    /* Multi-word typo & dash/space normalization */
+    g_assert_cmpint(launcher_fuzzy_score("blured dock", "blurred-dock"), >, 300);
+
+g_assert_cmpint(launcher_fuzzy_score("blfl", "Blurred Files"), >, 500);
+g_assert_cmpint(launcher_fuzzy_score("calclator", "Blurred Calculator"), >, 300);
+g_assert_cmpint(launcher_fuzzy_score("zzzzzz", "Blurred Files"), ==, 0);
+/* Stop-word extraction on conversational queries */
+g_autofree char *kw1 = launcher_extract_keywords("where is blurred calculator installed?");
+g_assert_cmpstr(kw1, ==, "blurred calculator");
+g_autofree char *kw2 = launcher_extract_keywords("open last libre office file");
+g_assert_cmpstr(kw2, ==, "libre office");
+}
+/* Test 16: Smart Launcher Intent Combinations (Packages, Hardware, System, NL Files) */
+static void test_smart_launcher_combinations(void)
+{
+const char *action_queries[] = {
+"install a package htop",
+"remove package htop",
+"update system",
+"micro not working",
+"microphone settings",
+"system info",
+"fastfetch",
+"take a screenshot",
+"task manager",
+"dark mode",
+"open downloads",
+"lock screen",
+"suspend"
+};
+for (size_t i = 0; i < G_N_ELEMENTS(action_queries); i++)
+{
+GPtrArray *acts = launcher_find_smart_actions(action_queries[i]);
+g_assert_nonnull(acts);
+g_assert_cmpuint(acts->len, >=, 1);
+LauncherAction *first = g_ptr_array_index(acts, 0);
+g_assert_nonnull(first->title);
+g_assert_nonnull(first->argv);
+g_ptr_array_free(acts, TRUE);
+}
+/* Natural-language file search parser combinations */
+g_auto(GStrv) nl1 = launcher_build_nl_find_argv("find me a screenshot from yesterday", "/tmp");
+g_assert_nonnull(nl1);
+g_auto(GStrv) nl2 = launcher_build_nl_find_argv("pdfs today", "/tmp");
+g_assert_nonnull(nl2);
+g_assert_null(launcher_build_nl_find_argv("calculator", "/tmp"));
+}
 int main(int argc, char **argv)
 {
     temp_config_dir = g_dir_make_tmp("blurred-dock-test-XXXXXX", NULL);
@@ -456,6 +516,8 @@ int main(int argc, char **argv)
     g_test_add_func("/dock/apps/pin_before_or_after_auto_pin", test_pin_before_or_after_auto_pin);
     g_test_add_func("/dock/ui/separator_lifecycle", test_separator_lifecycle);
     g_test_add_func("/dock/launcher/scroll_reset_and_single_row_valign", test_launcher_scroll_reset_and_alignment);
+    g_test_add_func("/dock/launcher/smart_math_and_fuzzy", test_smart_launcher_math_and_fuzzy);
+    g_test_add_func("/dock/launcher/smart_intent_combinations", test_smart_launcher_combinations);
     int status = g_test_run();
     if (temp_config_dir)
     {
