@@ -3,7 +3,7 @@ Version:        1.0.0
 Release:        1%{?dist}
 Summary:        Translucent superellipse Wayland dock and 2-in-1 app launcher
 
-License:        MIT
+License:        GPL-3.0-or-later
 URL:            https://github.com
 Source0:        %{name}-%{version}.tar.gz
 
