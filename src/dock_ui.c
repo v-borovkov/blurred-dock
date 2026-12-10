@@ -242,7 +242,7 @@ void start_app_launch_bounce(DockState *state, const char *app_id)
     refresh_bouncing_slot_classes(state);
 }
 
-static void hide_dock_button_tooltip(GtkWidget *btn);
+static void hide_shared_tip_now(void);
 static void close_active_window_preview(void);
 
 /* --- Multi-Window Picker Popover (When 2+ Windows of Same App Are Open) --- */
@@ -284,7 +284,7 @@ static GtkPositionType popover_pos_for_dock_edge(DockEdge edge)
 /* --- Left-Click & Middle-Click Behavior on Dock Icons --- */
 static void on_dock_slot_left_clicked(GtkButton *btn, gpointer user_data)
 {
-    hide_dock_button_tooltip(GTK_WIDGET(btn));
+    hide_shared_tip_now(); close_active_window_preview();
     DockSlotData *dsd = (DockSlotData *)user_data;
     GList *windows = get_toplevels_for_app(dsd->state, dsd->app_id);
     guint count = g_list_length(windows);
@@ -406,7 +406,7 @@ static void on_dock_slot_rclick(GtkGestureClick *gesture, int n_press, double x,
     (void)x;
     (void)y;
     DockSlotData *dsd = (DockSlotData *)user_data;
-    hide_dock_button_tooltip(dsd->slot_btn);
+    hide_shared_tip_now(); close_active_window_preview();
     DockState *state = dsd->state;
     state->popover_open = TRUE;
     GtkWidget *popover = gtk_popover_new();
@@ -528,7 +528,7 @@ static void on_slot_drag_begin(GtkDragSource *source, GdkDrag *drag, gpointer us
 {
     (void)drag;
     DockSlotData *dsd = (DockSlotData *)user_data;
-    hide_dock_button_tooltip(dsd->slot_btn);
+    hide_shared_tip_now(); close_active_window_preview();
 
     g_free(active_drag_app_id);
     active_drag_app_id = g_strdup(dsd->app_id);
@@ -998,87 +998,122 @@ g_list_free(wins);
 free_hover_preview_req(req);
 return G_SOURCE_REMOVE;
 }
+static GtkWidget *shared_tip_pop = NULL;
+static GtkWidget *shared_tip_lbl = NULL;
+static GtkWidget *pending_tip_btn = NULL;
+static DockState *pending_tip_state = NULL;
+static guint shared_tip_timer_id = 0;
+
+static void hide_shared_tip_now(void)
+{
+    if (shared_tip_timer_id != 0) {
+        g_source_remove(shared_tip_timer_id);
+        shared_tip_timer_id = 0;
+    }
+    pending_tip_btn = NULL;
+    if (shared_tip_pop && GTK_IS_POPOVER(shared_tip_pop)) {
+        gtk_popover_popdown(GTK_POPOVER(shared_tip_pop));
+        if (gtk_widget_get_parent(shared_tip_pop))
+            gtk_widget_unparent(shared_tip_pop);
+    }
+}
+
+static gboolean show_shared_tip_cb(gpointer data)
+{
+    (void)data;
+    shared_tip_timer_id = 0;
+    GtkWidget *btn = pending_tip_btn;
+    DockState *state = pending_tip_state;
+    if (!btn || !state || !GTK_IS_WIDGET(btn) || !gtk_widget_get_parent(btn) ||
+        state->popover_open || state->launcher_visible || active_drag_app_id != NULL)
+        return G_SOURCE_REMOVE;
+
+    const char *text = g_object_get_data(G_OBJECT(btn), "hover-tooltip-text");
+    if (!text || *text == '\0')
+        return G_SOURCE_REMOVE;
+
+    if (!shared_tip_pop) {
+        shared_tip_pop = gtk_popover_new();
+        gtk_popover_set_autohide(GTK_POPOVER(shared_tip_pop), FALSE);
+        gtk_popover_set_has_arrow(GTK_POPOVER(shared_tip_pop), FALSE);
+        gtk_widget_set_can_target(shared_tip_pop, FALSE);
+        gtk_widget_add_css_class(shared_tip_pop, "dock-tooltip-popover");
+        shared_tip_lbl = gtk_label_new("");
+        gtk_widget_add_css_class(shared_tip_lbl, "dock-tooltip-label");
+        gtk_popover_set_child(GTK_POPOVER(shared_tip_pop), shared_tip_lbl);
+        g_object_ref_sink(shared_tip_pop);
+    }
+    if (gtk_widget_get_parent(shared_tip_pop) != btn) {
+        if (gtk_widget_get_parent(shared_tip_pop))
+            gtk_widget_unparent(shared_tip_pop);
+        gtk_widget_set_parent(shared_tip_pop, btn);
+    }
+    gtk_popover_set_position(GTK_POPOVER(shared_tip_pop), popover_pos_for_dock_edge(state->edge));
+    gtk_label_set_text(GTK_LABEL(shared_tip_lbl), text);
+    gtk_popover_popup(GTK_POPOVER(shared_tip_pop));
+    return G_SOURCE_REMOVE;
+}
+
 static void on_dock_btn_tooltip_enter(GtkEventControllerMotion *ctrl, double x, double y, gpointer user_data)
 {
-(void)x;
-(void)y;
-DockState *state = (DockState *)user_data;
-GtkWidget *btn = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));
-if (!btn || !state || state->popover_open || state->launcher_visible || active_drag_app_id != NULL)
-return;
-const char *slot_app_id = g_object_get_data(G_OBJECT(btn), "slot-app-id");
-if (slot_app_id)
-{
-GList *wins = get_toplevels_for_app(state, slot_app_id);
-guint wcount = g_list_length(wins);
-g_list_free(wins);
-if (wcount > 0)
-{
-if (preview_hide_timer_id != 0)
-{
-g_source_remove(preview_hide_timer_id);
-preview_hide_timer_id = 0;
+    (void)x; (void)y;
+    DockState *state = (DockState *)user_data;
+    GtkWidget *btn = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));
+    if (!btn || !state || state->popover_open || state->launcher_visible || active_drag_app_id != NULL)
+        return;
+
+    const char *slot_app_id = g_object_get_data(G_OBJECT(btn), "slot-app-id");
+    gboolean has_wins = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "slot-has-windows")) != 0;
+    if (slot_app_id && has_wins) {
+        hide_shared_tip_now();
+        if (preview_hide_timer_id != 0) {
+            g_source_remove(preview_hide_timer_id);
+            preview_hide_timer_id = 0;
+        }
+        if (active_preview_anchor == btn && active_preview_popover)
+            return;
+        if (active_preview_anchor != btn)
+            close_active_window_preview();
+        if (preview_show_timer_id != 0) {
+            g_source_remove(preview_show_timer_id);
+            preview_show_timer_id = 0;
+        }
+        HoverPreviewReq *req = g_new0(HoverPreviewReq, 1);
+        req->state = state;
+        req->btn = btn;
+        req->app_id = g_strdup(slot_app_id);
+        preview_show_timer_id = g_timeout_add(480, show_delayed_preview_cb, req);
+        return;
+    }
+
+    close_active_window_preview();
+    if (shared_tip_timer_id != 0)
+        g_source_remove(shared_tip_timer_id);
+    pending_tip_btn = btn;
+    pending_tip_state = state;
+    shared_tip_timer_id = g_timeout_add(160, show_shared_tip_cb, NULL);
 }
-if (active_preview_anchor == btn && active_preview_popover)
-return;
-if (active_preview_anchor != btn) close_active_window_preview();
-if (preview_show_timer_id != 0)
-{
-g_source_remove(preview_show_timer_id);
-preview_show_timer_id = 0;
-}
-HoverPreviewReq *req = g_new0(HoverPreviewReq, 1);
-req->state = state;
-req->btn = btn;
-req->app_id = g_strdup(slot_app_id);
-preview_show_timer_id = g_timeout_add(500, show_delayed_preview_cb, req);
-return;
-}
-}
-close_active_window_preview();
-const char *text = g_object_get_data(G_OBJECT(btn), "hover-tooltip-text");
-if (!text || *text == '\0')
-return;
-hide_dock_button_tooltip(btn);
-GtkWidget *pop = gtk_popover_new();
-gtk_widget_set_parent(pop, btn);
-gtk_popover_set_autohide(GTK_POPOVER(pop), FALSE);
-gtk_popover_set_has_arrow(GTK_POPOVER(pop), FALSE);
-gtk_popover_set_position(GTK_POPOVER(pop), popover_pos_for_dock_edge(state->edge));
-gtk_widget_set_can_target(pop, FALSE);
-gtk_widget_add_css_class(pop, "dock-tooltip-popover");
-GtkWidget *lbl = gtk_label_new(text);
-gtk_widget_add_css_class(lbl, "dock-tooltip-label");
-gtk_popover_set_child(GTK_POPOVER(pop), lbl);
-g_object_set_data(G_OBJECT(btn), "hover-tooltip-pop", pop);
-gtk_popover_popup(GTK_POPOVER(pop));
-}
+
 static void on_dock_btn_tooltip_leave(GtkEventControllerMotion *ctrl, gpointer user_data)
 {
-(void)user_data;
-GtkWidget *btn = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));
-if (preview_show_timer_id != 0)
-{
-g_source_remove(preview_show_timer_id);
-preview_show_timer_id = 0;
+    (void)user_data;
+    GtkWidget *btn = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(ctrl));
+    if (preview_show_timer_id != 0) {
+        g_source_remove(preview_show_timer_id);
+        preview_show_timer_id = 0;
+    }
+    hide_shared_tip_now();
+    if (active_preview_anchor == btn)
+        schedule_hide_window_preview();
 }
-GtkWidget *pop = btn ? g_object_get_data(G_OBJECT(btn), "hover-tooltip-pop") : NULL;
-if (pop && GTK_IS_POPOVER(pop))
-{
-gtk_popover_popdown(GTK_POPOVER(pop));
-gtk_widget_unparent(pop);
-g_object_set_data(G_OBJECT(btn), "hover-tooltip-pop", NULL);
-}
-if (active_preview_anchor == btn)
-schedule_hide_window_preview();
-}
+
 static void attach_dock_button_tooltip(GtkWidget *btn, DockState *state, const char *text)
 {
-g_object_set_data_full(G_OBJECT(btn), "hover-tooltip-text", g_strdup(text), g_free);
-GtkEventController *mc = gtk_event_controller_motion_new();
-g_signal_connect(mc, "enter", G_CALLBACK(on_dock_btn_tooltip_enter), state);
-g_signal_connect(mc, "leave", G_CALLBACK(on_dock_btn_tooltip_leave), state);
-gtk_widget_add_controller(btn, mc);
+    g_object_set_data_full(G_OBJECT(btn), "hover-tooltip-text", g_strdup(text), g_free);
+    GtkEventController *mc = gtk_event_controller_motion_new();
+    g_signal_connect(mc, "enter", G_CALLBACK(on_dock_btn_tooltip_enter), state);
+    g_signal_connect(mc, "leave", G_CALLBACK(on_dock_btn_tooltip_leave), state);
+    gtk_widget_add_controller(btn, mc);
 }
 /* --- Dock Slot Builder (Icon + Running Dots) --- */
 static GtkWidget *create_dock_slot_widget(DockState *state, const char *app_id)
@@ -1118,6 +1153,7 @@ static GtkWidget *create_dock_slot_widget(DockState *state, const char *app_id)
     /* Running-App Indicator Dots (1 to 3 dots) */
     GList *running = get_toplevels_for_app(state, app_id);
     guint run_count = g_list_length(running);
+    g_object_set_data(G_OBJECT(btn), "slot-has-windows", GINT_TO_POINTER(run_count > 0 ? 1 : 0));
     gboolean any_focused = FALSE;
     for (GList *l = running; l != NULL; l = l->next)
     {
@@ -1231,6 +1267,7 @@ static void update_slot_running_dots(DockState *state, GtkWidget *btn, const cha
 
     GList *running = get_toplevels_for_app(state, app_id);
     guint run_count = g_list_length(running);
+    g_object_set_data(G_OBJECT(btn), "slot-has-windows", GINT_TO_POINTER(run_count > 0 ? 1 : 0));
     gboolean any_focused = FALSE;
     for (GList *l = running; l != NULL; l = l->next)
     {
@@ -1497,6 +1534,7 @@ static void create_dock_layer_window(GtkApplication *app, DockState *state)
     state->dock_pill_overlay = overlay;
     GtkWidget *items_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkEventController *spring_motion = gtk_event_controller_motion_new();
+    gtk_event_controller_set_propagation_phase(spring_motion, GTK_PHASE_CAPTURE);
     g_signal_connect(spring_motion, "enter", G_CALLBACK(on_items_box_motion), state);
     g_signal_connect(spring_motion, "motion", G_CALLBACK(on_items_box_motion), state);
     g_signal_connect(spring_motion, "leave", G_CALLBACK(on_items_box_leave), state);

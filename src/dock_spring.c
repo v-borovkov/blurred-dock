@@ -116,7 +116,7 @@ GtkWidget *dock_spring_bin_new(GtkWidget *child)
 }
 
 typedef struct { double pos, vel, target; } Spring1D;
-typedef struct { Spring1D scale, lift, open; gboolean closing; } SlotSpringState;
+typedef struct { Spring1D scale, lift, open; DockSpringBin *icon_bin; double cached_center; gboolean has_center; gboolean closing; } SlotSpringState;
 
 static SlotSpringState *ensure_slot_spring(GtkWidget *w)
 {
@@ -183,26 +183,38 @@ static gboolean dock_spring_tick_cb(GtkWidget *widget, GdkFrameClock *clock, gpo
 
         SlotSpringState *ss = ensure_slot_spring(c);
         if (state->spring_hover_active && !ss->closing) {
-            graphene_rect_t b;
-            if (gtk_widget_compute_bounds(c, state->items_box, &b)) {
-                double ctr = is_vert ? (b.origin.y + b.size.height * 0.5) : (b.origin.x + b.size.width * 0.5);
+            if (!ss->has_center) {
+                graphene_rect_t b;
+                if (gtk_widget_compute_bounds(c, state->items_box, &b)) {
+                    ss->cached_center = is_vert ? (b.origin.y + b.size.height * 0.5) : (b.origin.x + b.size.width * 0.5);
+                    ss->has_center = TRUE;
+                }
+            }
+            if (ss->has_center) {
                 double cur = is_vert ? state->spring_pointer_y : state->spring_pointer_x;
-                double d = cur - ctr;
-                double f = exp(-(d * d) / two_sig2);
-                ss->scale.target = 1.0 + 0.34 * f;
-                ss->lift.target = 9.0 * f * dir;
+                double d = fabs(cur - ss->cached_center);
+                if (d < sigma * 2.2) {
+                    double f = exp(-(d * d) / two_sig2);
+                    ss->scale.target = 1.0 + 0.34 * f;
+                    ss->lift.target = 9.0 * f * dir;
+                } else {
+                    ss->scale.target = 1.0;
+                    ss->lift.target = 0.0;
+                }
             }
         } else {
             ss->scale.target = ss->closing ? 0.45 : 1.0;
             ss->lift.target = 0.0;
         }
 
-        gboolean sm = step_critically_damped(&ss->scale, 28.0, dt);
-        gboolean lm = step_critically_damped(&ss->lift, 28.0, dt);
-        gboolean om = step_critically_damped(&ss->open, 23.0, dt);
+        gboolean sm = step_critically_damped(&ss->scale, 42.0, dt);
+        gboolean lm = step_critically_damped(&ss->lift, 42.0, dt);
+        gboolean om = step_critically_damped(&ss->open, 32.0, dt);
         if (sm || lm || om) any_active = TRUE;
 
-        DockSpringBin *icon_bin = find_inner_spring_bin(c);
+        if (!ss->icon_bin)
+            ss->icon_bin = find_inner_spring_bin(c);
+        DockSpringBin *icon_bin = ss->icon_bin;
         if (icon_bin && (fabs(icon_bin->scale - ss->scale.pos) >= 0.004 || fabs(icon_bin->lift_y - ss->lift.pos) >= 0.15 || fabs(icon_bin->lift_x - ss->lift.pos) >= 0.15)) {
             icon_bin->scale = ss->scale.pos;
             icon_bin->lift_x = is_vert ? ss->lift.pos : 0.0;
@@ -278,6 +290,12 @@ void dock_spring_ensure_tick(DockState *state)
 
 void dock_spring_set_pointer(DockState *state, gboolean active, double x, double y)
 {
+    if (state && active && !state->spring_hover_active && state->items_box) {
+        for (GtkWidget *w = gtk_widget_get_first_child(state->items_box); w; w = gtk_widget_get_next_sibling(w)) {
+            SlotSpringState *ss = g_object_get_data(G_OBJECT(w), "spring-state");
+            if (ss) ss->has_center = FALSE;
+        }
+    }
     if (!state) return;
     state->spring_hover_active = active;
     state->spring_pointer_x = x;
