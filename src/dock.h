@@ -68,6 +68,11 @@ typedef struct
     guint hide_timer_id;
     guint anim_timer_id;
     int current_margin;
+    guint spring_tick_id;
+    gint64 spring_last_time_us;
+    gboolean spring_hover_active;
+    double spring_pointer_x;
+    double spring_pointer_y;
 
     /* Wayland Foreign Toplevel Protocol */
     struct wl_display *wl_display;
@@ -77,6 +82,17 @@ typedef struct
     GList *toplevels;
     GList *launching_apps; /* List of ToplevelWindow* */
 } DockState;
+
+/* dock_spring.c */
+#define DOCK_TYPE_SPRING_BIN (dock_spring_bin_get_type())
+G_DECLARE_FINAL_TYPE(DockSpringBin, dock_spring_bin, DOCK, SPRING_BIN, GtkWidget)
+GtkWidget *dock_spring_bin_new(GtkWidget *child);
+void dock_spring_bin_set_axis(GtkWidget *bin, gboolean is_vertical);
+void dock_spring_ensure_tick(DockState *state);
+void dock_spring_set_pointer(DockState *state, gboolean active, double x, double y);
+void dock_spring_begin_slot_open(DockState *state, GtkWidget *slot_widget);
+void dock_spring_begin_slot_close(DockState *state, GtkWidget *slot_widget);
+void dock_spring_cancel_slot_close(GtkWidget *slot_widget);
 
 /* dock_squircle.c */
 void on_draw_dock_squircle(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data);

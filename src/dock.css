@@ -41,25 +41,7 @@ button.dock-launcher-btn image {
     transition: transform 150ms cubic-bezier(0.2, 0.9, 0.3, 1.0);
 }
 
-window.edge-bottom button.dock-icon-btn:hover .dock-app-icon,
-window.edge-bottom button.dock-launcher-btn:hover image {
-    transform: translateY(-4px) scale(1.12);
-}
-
-window.edge-top button.dock-icon-btn:hover .dock-app-icon,
-window.edge-top button.dock-launcher-btn:hover image {
-    transform: translateY(4px) scale(1.12);
-}
-
-window.edge-left button.dock-icon-btn:hover .dock-app-icon,
-window.edge-left button.dock-launcher-btn:hover image {
-    transform: translateX(4px) scale(1.12);
-}
-
-window.edge-right button.dock-icon-btn:hover .dock-app-icon,
-window.edge-right button.dock-launcher-btn:hover image {
-    transform: translateX(-4px) scale(1.12);
-}
+/* Icon magnification & neighbor wave driven by 144 FPS critically damped spring physics (dock_spring.c) */
 
 popover.dock-tooltip-popover > contents {
     background-color: rgba(28, 33, 44, 0.92);
@@ -314,32 +296,32 @@ window.theme-light button.launcher-session-btn {
 @keyframes dock-bounce-bottom {
     0%, 100% { transform: translateY(0) scale(1.0); }
     18%      { transform: translateY(-2px) scale(1.06, 0.92); }
-    48%      { transform: translateY(-18px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
-    78%      { transform: translateY(0) scale(1.04, 0.94); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    48%      { transform: translateY(-18px) scale(0.96, 1.05); }
+    78%      { transform: translateY(0) scale(1.04, 0.94); }
     90%      { transform: translateY(-4px) scale(0.99, 1.01); }
 }
 
 @keyframes dock-bounce-top {
     0%, 100% { transform: translateY(0) scale(1.0); }
     18%      { transform: translateY(2px) scale(1.06, 0.92); }
-    48%      { transform: translateY(18px) scale(0.96, 1.05); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
-    78%      { translateY(0) scale(1.04, 0.94); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    48%      { transform: translateY(18px) scale(0.96, 1.05); }
+    78%      { transform: translateY(0) scale(1.04, 0.94); }
     90%      { transform: translateY(4px) scale(0.99, 1.01); }
 }
 
 @keyframes dock-bounce-left {
     0%, 100% { transform: translateX(0) scale(1.0); }
     18%      { transform: translateX(2px) scale(0.92, 1.06); }
-    48%      { transform: translateX(18px) scale(1.05, 0.96); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
-    78%      { translateX(0) scale(0.94, 1.04); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    48%      { transform: translateX(18px) scale(1.05, 0.96); }
+    78%      { transform: translateX(0) scale(0.94, 1.04); }
     90%      { transform: translateX(4px) scale(1.01, 0.99); }
 }
 
 @keyframes dock-bounce-right {
-    0%, 100%' { transform: translateX(0) scale(1.0); }
+    0%, 100% { transform: translateX(0) scale(1.0); }
     18%      { transform: translateX(-2px) scale(0.92, 1.06); }
-    48%      { transform: translateX(-18px) scale(1.05, 0.96); animation-timing-function: cubic-bezier(0.33, 1.0, 0.68, 1.0); }
-    78%      { transform: translateX(0) scale(0.94, 1.04); animation-timing-function: cubic-bezier(0.32, 0.0, 0.67, 0.0); }
+    48%      { transform: translateX(-18px) scale(1.05, 0.96); }
+    78%      { transform: translateX(0) scale(0.94, 1.04); }
     90%      { transform: translateX(-4px) scale(1.01, 0.99); }
 }
 
