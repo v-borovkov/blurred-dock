@@ -28,6 +28,8 @@ typedef struct
     gboolean activated;
     gboolean minimized;
     gboolean maximized;
+    gboolean closed;
+    gint ref_count;
 } ToplevelWindow;
 
 typedef struct
@@ -121,6 +123,8 @@ void init_foreign_toplevel_manager(DockState *state);
 GList *get_toplevels_for_app(DockState *state, const char *app_id);
 void activate_toplevel_window(DockState *state, ToplevelWindow *tw);
 void minimize_toplevel_window(ToplevelWindow *tw);
+ToplevelWindow *toplevel_window_ref(ToplevelWindow *tw);
+void toplevel_window_unref(ToplevelWindow *tw);
 void close_toplevel_window(ToplevelWindow *tw);
 
 typedef struct

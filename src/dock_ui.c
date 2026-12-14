@@ -820,6 +820,15 @@ static void on_draw_window_thumb_bg(GtkDrawingArea *area, cairo_t *cr, int width
     cairo_fill(cr);
 }
 
+static void free_window_pick_data(gpointer data, GClosure *closure)
+{
+    (void)closure;
+    WindowPickData *wpd = (WindowPickData *)data;
+    if (!wpd) return;
+    if (wpd->tw) toplevel_window_unref(wpd->tw);
+    g_free(wpd);
+}
+
 static void on_preview_card_clicked(GtkGestureClick *g, int n_press, double x, double y, gpointer user_data)
 {
     (void)g; (void)n_press; (void)x; (void)y;
@@ -890,9 +899,9 @@ gtk_widget_add_css_class(cls_btn, "dock-preview-close");
 gtk_widget_set_size_request(cls_btn, 20, 20);
 WindowPickData *wpd_close = g_new0(WindowPickData, 1);
 wpd_close->state = state;
-wpd_close->tw = tw;
+wpd_close->tw = toplevel_window_ref(tw);
 g_signal_connect_data(cls_btn, "clicked", G_CALLBACK(on_preview_card_close_clicked),
-wpd_close, (GClosureNotify)g_free, 0);
+wpd_close, free_window_pick_data, 0);
 gtk_box_append(GTK_BOX(hdr), tlbl);
 gtk_box_append(GTK_BOX(hdr), cls_btn);
 /* Live Window Thumbnail (via Wayfire IPC + grim) with frosted mockup fallback */
@@ -957,11 +966,11 @@ gtk_overlay_add_overlay(GTK_OVERLAY(thumb_ov), min_lbl);
 }
 WindowPickData *wpd_click = g_new0(WindowPickData, 1);
 wpd_click->state = state;
-wpd_click->tw = tw;
+wpd_click->tw = toplevel_window_ref(tw);
 GtkGesture *click = gtk_gesture_click_new();
 gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_PRIMARY);
 g_signal_connect_data(click, "pressed", G_CALLBACK(on_preview_card_clicked),
-wpd_click, (GClosureNotify)g_free, 0);
+wpd_click, free_window_pick_data, 0);
 gtk_widget_add_controller(thumb_ov, GTK_EVENT_CONTROLLER(click));
 gtk_box_append(GTK_BOX(card), hdr);
 gtk_box_append(GTK_BOX(card), thumb_ov);

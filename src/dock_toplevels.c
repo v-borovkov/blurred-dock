@@ -27,17 +27,20 @@ static void schedule_dock_rebuild(void)
     rebuild_debounce_id = g_timeout_add(40, debounced_rebuild_cb, NULL);
 }
 
-static void free_toplevel_window(ToplevelWindow *tw)
+ToplevelWindow *toplevel_window_ref(ToplevelWindow *tw)
 {
-    if (!tw)
-        return;
-    if (tw->handle)
-    {
-        zwlr_foreign_toplevel_handle_v1_destroy(tw->handle);
+    if (tw) g_atomic_int_inc(&tw->ref_count);
+    return tw;
+}
+
+void toplevel_window_unref(ToplevelWindow *tw)
+{
+    if (!tw) return;
+    if (g_atomic_int_dec_and_test(&tw->ref_count)) {
+        g_free(tw->app_id);
+        g_free(tw->title);
+        g_free(tw);
     }
-    g_free(tw->app_id);
-    g_free(tw->title);
-    g_free(tw);
 }
 
 static void handle_toplevel_title(void *data,
@@ -111,17 +114,20 @@ static void handle_toplevel_closed(void *data, struct zwlr_foreign_toplevel_hand
 {
     (void)handle;
     ToplevelWindow *tw = (ToplevelWindow *)data;
+    tw->closed = TRUE;
+    if (tw->handle) {
+        zwlr_foreign_toplevel_handle_v1_destroy(tw->handle);
+        tw->handle = NULL;
+    }
     GApplication *gapp = g_application_get_default();
-    if (gapp)
-    {
+    if (gapp) {
         DockState *state = (DockState *)g_object_get_data(G_OBJECT(gapp), "dock-state");
-        if (state)
-        {
+        if (state) {
             state->toplevels = g_list_remove(state->toplevels, tw);
             schedule_dock_rebuild();
         }
     }
-    free_toplevel_window(tw);
+    toplevel_window_unref(tw);
 }
 
 static void handle_toplevel_parent(void *data,
@@ -151,6 +157,7 @@ static void manager_handle_toplevel(void *data,
     (void)manager;
     DockState *state = (DockState *)data;
     ToplevelWindow *tw = g_new0(ToplevelWindow, 1);
+    tw->ref_count = 1;
     tw->handle = handle;
     state->toplevels = g_list_append(state->toplevels, tw);
 
@@ -304,7 +311,7 @@ GList *get_toplevels_for_app(DockState *state, const char *app_id)
 
 void activate_toplevel_window(DockState *state, ToplevelWindow *tw)
 {
-    if (!state || !tw || !tw->handle || !state->wl_seat)
+    if (!state || !tw || tw->closed || !tw->handle || !state->wl_seat)
         return;
     if (tw->minimized)
     {
@@ -316,14 +323,14 @@ void activate_toplevel_window(DockState *state, ToplevelWindow *tw)
 
 void minimize_toplevel_window(ToplevelWindow *tw)
 {
-    if (!tw || !tw->handle)
+    if (!tw || tw->closed || !tw->handle)
         return;
     zwlr_foreign_toplevel_handle_v1_set_minimized(tw->handle);
 }
 
 void close_toplevel_window(ToplevelWindow *tw)
 {
-    if (!tw || !tw->handle)
+    if (!tw || tw->closed || !tw->handle)
         return;
     zwlr_foreign_toplevel_handle_v1_close(tw->handle);
 }

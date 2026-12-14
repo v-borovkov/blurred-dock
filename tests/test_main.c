@@ -528,6 +528,27 @@ static void test_launcher_favorites(void)
     teardown_isolated_config();
 }
 
+
+static void test_spring_bin_and_toplevel_refcount(void)
+{
+    GtkWidget *lbl = gtk_label_new("Test");
+    GtkWidget *bin = dock_spring_bin_new(lbl);
+    g_assert_nonnull(bin);
+    g_assert_true(DOCK_IS_SPRING_BIN(bin));
+    dock_spring_bin_set_axis(bin, TRUE);
+    dock_spring_bin_set_axis(bin, FALSE);
+    g_object_ref_sink(bin);
+    g_object_unref(bin);
+
+    ToplevelWindow *tw = g_new0(ToplevelWindow, 1);
+    tw->ref_count = 1;
+    tw->app_id = g_strdup("org.test.app");
+    tw->title = g_strdup("Test Window");
+    g_assert_true(toplevel_window_ref(tw) == tw);
+    toplevel_window_unref(tw);
+    toplevel_window_unref(tw);
+}
+
 int main(int argc, char **argv)
 {
     temp_config_dir = g_dir_make_tmp("blurred-dock-test-XXXXXX", NULL);
@@ -553,6 +574,7 @@ int main(int argc, char **argv)
     g_test_add_func("/dock/launcher/smart_math_and_fuzzy", test_smart_launcher_math_and_fuzzy);
     g_test_add_func("/dock/launcher/smart_intent_combinations", test_smart_launcher_combinations);
     g_test_add_func("/dock/launcher/favorites_crud_and_swap", test_launcher_favorites);
+    g_test_add_func("/dock/spring/bin_and_toplevel_refcount", test_spring_bin_and_toplevel_refcount);
     int status = g_test_run();
     if (temp_config_dir)
     {

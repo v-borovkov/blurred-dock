@@ -209,5 +209,7 @@ if (!cap_resp || strstr(cap_resp, "\"ok\"") == NULL)
     g_autofree char *png_path = g_strdup_printf("/tmp/blurred-thumb-%" G_GINT64_FORMAT ".png", vid);
 if (!g_file_test(png_path, G_FILE_TEST_EXISTS))
 return NULL;
-return gdk_pixbuf_new_from_file_at_scale(png_path, target_w, target_h, FALSE, NULL);
+GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(png_path, target_w, target_h, FALSE, NULL);
+unlink(png_path);
+return pb;
 }

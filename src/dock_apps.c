@@ -308,9 +308,18 @@ void pin_app_before_or_after(DockState *state, const char *src_app_id, const cha
 GDesktopAppInfo *resolve_desktop_app_info(const char *app_id_or_wmclass)
 {
     static gboolean in_resolve = FALSE;
+    static GHashTable *resolve_cache = NULL;
 
     if (!app_id_or_wmclass || *app_id_or_wmclass == '\0')
         return NULL;
+
+    if (!resolve_cache)
+        resolve_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+
+    gpointer cached = NULL;
+    if (g_hash_table_lookup_extended(resolve_cache, app_id_or_wmclass, NULL, &cached)) {
+        return cached ? g_object_ref(G_DESKTOP_APP_INFO(cached)) : NULL;
+    }
 
     if (g_str_has_suffix(app_id_or_wmclass, ".desktop"))
     {
@@ -352,6 +361,7 @@ GDesktopAppInfo *resolve_desktop_app_info(const char *app_id_or_wmclass)
     }
     g_list_free_full(all, g_object_unref);
     in_resolve = FALSE;
+    g_hash_table_insert(resolve_cache, g_strdup(app_id_or_wmclass), matched ? g_object_ref(matched) : NULL);
     return matched;
 }
 
